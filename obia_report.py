@@ -833,7 +833,8 @@ td.num { text-align: right; }
 
 
 class _Doc:
-    def __init__(self):
+    def __init__(self, break_before=()):
+        self.break_before = set(break_before)
         self.parts = []
         self.images = {}
         self.fig = 0
@@ -842,8 +843,12 @@ class _Doc:
     def add(self, s):
         self.parts.append(s)
 
-    def page(self, title):
-        self.add(f'<h1 style="page-break-before: always;">{_esc(title)}</h1>')
+    def page(self, title, new_page=False):
+        """ A section heading. Sections flow on from the previous one; write_pdf moves a
+        heading to the next page when it would sit near the bottom of a page. """
+        new_page = new_page or title in self.break_before
+        style = "page-break-before: always;" if new_page else "margin-top: 26px;"
+        self.add(f'<h1 style="{style}">{_esc(title)}</h1>')
 
     def image(self, img, width_pt, caption=None):
         if img is None:
@@ -893,8 +898,8 @@ def _swatch(color):
     return f'<span class="sw" style="color: {color};">&#9632;</span>'
 
 
-def build_html(data):
-    d = _Doc()
+def build_html(data, break_before=()):
+    d = _Doc(break_before)
     # --- cover ---
     d.add(f'<p align="center" style="margin-top: 40px;"><span style="font-size: 26pt; font-weight: bold;">'
           f'{_esc(A.APP_NAME)}</span></p>')
@@ -907,7 +912,7 @@ def build_html(data):
         d.add(f'<p align="center" class="muted">{_esc(os.path.basename(data["workspace"]))}</p>')
 
     # --- input data ---
-    d.page("Input Data")
+    d.page("Input Data", new_page=True)
     d.image(data.get("ortho_img"), 420, "Orthomosaic used for the classification.")
     d.kv(data["input"], cols=2 if len(data["input"]) > 6 else 1)
 
@@ -957,12 +962,12 @@ def build_html(data):
         for t in tiles:
             key = f"img{len(d.images)}"
             d.images[key] = t["img"]
-            wpt = 128 * PX
+            wpt = 104 * PX
             hpt = wpt * t["img"].height() / max(1, t["img"].width())
-            cells.append(f'<td align="center" valign="top" width="33%"><img src="{key}" width="{int(wpt)}" '
+            cells.append(f'<td align="center" valign="top" width="25%"><img src="{key}" width="{int(wpt)}" '
                          f'height="{int(hpt)}"><br><b>{_esc(t["title"])}</b><br>'
                          f'<span class="small">{_esc(t["desc"])}</span></td>')
-        rows = ["<tr>" + "".join(cells[i:i + 3]) + "</tr>" for i in range(0, len(cells), 3)]
+        rows = ["<tr>" + "".join(cells[i:i + 4]) + "</tr>" for i in range(0, len(cells), 4)]
         d.add('<table width="100%" cellspacing="0" cellpadding="5" class="gal">' + "".join(rows) + "</table>")
         d.fig += 1
         d.add(f'<p class="cap">Fig. {d.fig}. Features of one window of the map, per segment.</p>')
@@ -1050,7 +1055,7 @@ def build_html(data):
           "Check it against your own reading of the error matrix before publishing.</p>")
 
     # --- parameters ---
-    d.page("Processing Parameters")
+    d.page("Processing Parameters", new_page=True)
     sections = [("General", {"Software": data["version"], "Report created": data["generated"],
                              "Workspace": data.get("workspace") or "–"}),
                 ("Input", data["input"]), ("Segmentation", data["segmentation"]),
@@ -1068,7 +1073,6 @@ def build_html(data):
 def write_pdf(data, path):
     """ Lays the report out on A4 pages and writes it to path. The document is laid out in
     points (a 72 dpi layout device), then drawn page by page onto the PDF with a footer. """
-    html_text, images = build_html(data)
     writer = QPdfWriter(path)
     writer.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Portrait,
                                      QMarginsF(18, 16, 18, 14), QPageLayout.Millimeter))
@@ -1082,15 +1086,30 @@ def write_pdf(data, path):
     layout_dev = QImage(4, 4, QImage.Format_RGB32)
     layout_dev.setDotsPerMeterX(3780)
     layout_dev.setDotsPerMeterY(3780)
-    doc = QTextDocument()
-    doc.documentLayout().setPaintDevice(layout_dev)
-    doc.setDocumentMargin(0)
-    doc.setDefaultFont(_font_pt(9.5))
-    for key, img in images.items():
-        doc.addResource(QTextDocument.ImageResource, QUrl(key), img)
-    doc.setHtml(html_text)
     page_w, page_h = body.width() * PX, (body.height() - footer_h) * PX
-    doc.setPageSize(QSizeF(page_w, page_h))
+
+    def lay_out(break_before):
+        html_text, images = build_html(data, break_before)
+        doc = QTextDocument()
+        doc.documentLayout().setPaintDevice(layout_dev)
+        doc.setDocumentMargin(0)
+        doc.setDefaultFont(_font_pt(9.5))
+        for key, img in images.items():
+            doc.addResource(QTextDocument.ImageResource, QUrl(key), img)
+        doc.setHtml(html_text)
+        doc.setPageSize(QSizeF(page_w, page_h))
+        return doc
+
+    # Sections flow on; a heading that would sit at the foot of a page starts the next
+    # one instead. Each move shifts what follows, so lay out again until it settles.
+    breaks = []
+    doc = lay_out(breaks)
+    for _ in range(12):
+        move = [t for t in _headings_to_move(doc, page_h) if t not in breaks]
+        if not move:
+            break
+        breaks.append(move[0])
+        doc = lay_out(breaks)
     pages = doc.pageCount()
     scale = writer.resolution() / 96.0
     p = QPainter(writer)
@@ -1118,6 +1137,20 @@ def write_pdf(data, path):
             p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, f"Page {i + 1} of {pages}")
     p.end()
     return path
+
+
+def _headings_to_move(doc, page_h, bottom_share=0.22):
+    """ Section headings that land in the bottom part of a page (cut off from what follows). """
+    layout = doc.documentLayout()
+    out = []
+    block = doc.begin()
+    while block.isValid():
+        if block.blockFormat().headingLevel() == 1:
+            off = layout.blockBoundingRect(block).top() % page_h
+            if off > page_h * (1 - bottom_share):
+                out.append(block.text().strip())
+        block = block.next()
+    return out
 
 
 def _font_pt(pt):
