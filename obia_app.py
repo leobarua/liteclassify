@@ -981,7 +981,8 @@ class ObiaApp(QMainWindow):
 
         brightness_layout, self.brightness_slider, self.brightness_spinbox = create_slider_spinbox(-100, 100, 0, 2, 0.01)
         color_layout.addRow("Brightness:", brightness_layout)
-        contrast_layout, self.contrast_slider, self.contrast_spinbox = create_slider_spinbox(0, 400, 100, 2, 0.01)
+        # up to 5x: a hazy or dark orthomosaic's auto-correct stretch often needs more than 2x
+        contrast_layout, self.contrast_slider, self.contrast_spinbox = create_slider_spinbox(0, 500, 100, 2, 0.01)
         color_layout.addRow("Contrast:", contrast_layout)
         hue_layout, self.hue_slider, self.hue_spinbox = create_slider_spinbox(-180, 180, 0, 1, 0.1)
         color_layout.addRow("Hue:", hue_layout)
@@ -1509,26 +1510,25 @@ class ObiaApp(QMainWindow):
         self.viewer.set_overlays(layers)
 
     def auto_correct_colors(self):
+        """ A 2-98 % percentile stretch, set through the Brightness and Contrast sliders so
+        they show what was done and can be fine-tuned from there. With x in 0..1 the sliders
+        give (x + B - 0.5) * C + 0.5; the stretch (x - a) / (b - a) is C = 1 / (b - a) and
+        B = 0.5 - (a + b) / 2. """
         if self.engine.original_ortho_data is None: return
-        """ A 2-98% percentile stretch, expressed as Brightness and Contrast so the sliders
-        show what was applied and the user can fine-tune from there. The stretch
-        out = (x - p2) / (p98 - p2) equals the slider model ((x + b) - 0.5) * c + 0.5
-        with c = 1 / (p98 - p2) and b = 0.5 - p2 - 0.5 / c (values on a 0-1 scale). """
         print("Applying auto-correction...")
         d = self.engine.original_ortho_data
-        p2, p98 = (float(v) / 255.0 for v in np.percentile(d, (2, 98)))   # same scale as apply_color_correction
+        sample = d[:, ::max(1, d.shape[1] // 2000), ::max(1, d.shape[2] // 2000)]   # percentiles from <= ~4 Mpx
+        p2, p98 = np.percentile(sample, (2, 98))
+        a, b = float(p2) / 255.0, float(p98) / 255.0
+        if b - a < 1e-3:
+            print(" -> The image has almost no contrast; nothing to stretch.")
+            return
         self.reset_sliders()
-        if p98 - p2 > 1e-6:
-            c = 1.0 / (p98 - p2)
-            b = 0.5 - p2 - 0.5 / c
-            cs, bs = self.contrast_spinbox, self.brightness_spinbox
-            c_set = min(max(c, cs.minimum()), cs.maximum())
-            b_set = min(max(b, bs.minimum()), bs.maximum())
-            cs.setValue(c_set)
-            bs.setValue(b_set)
-            if abs(c_set - c) > 0.01 or abs(b_set - b) > 0.01:
-                print(f" -> The full stretch needs contrast {c:.2f} and brightness {b:+.2f}; "
-                      f"set to the slider limits instead.")
+        contrast = min(self.contrast_spinbox.maximum(), 1.0 / (b - a))
+        self.contrast_spinbox.setValue(contrast)
+        self.brightness_spinbox.setValue(0.5 - (a + b) / 2.0)
+        print(f" -> Stretched {p2:.0f}-{p98:.0f} to the full range: brightness "
+              f"{self.brightness_spinbox.value():+.2f}, contrast {self.contrast_spinbox.value():.2f}.")
         self.apply_color_correction()
 
     def reset_colors(self):
