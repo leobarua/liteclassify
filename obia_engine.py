@@ -1,4 +1,5 @@
 import os
+import time
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 import numpy as np
@@ -322,9 +323,15 @@ class ObiaEngine:
         # resample or DSM reload untouched -- only regenerating/reimporting changes them.
         self.accuracy_points_gdf = None
         self.next_accuracy_point_id = 1
-        # Stratified sampling: {"pixels": {class: mapped pixel count}, "pixel_area": m2,
-        # "seed": int} for the map the strata were drawn from (None = no strata).
-        self.accuracy_strata = None
+        # Validation sets ("samples"): every Generate or CSV import makes a new one, and
+        # every point carries its set's id in the sample_id column. A set is a dict:
+        # id, name, design (random / stratified / csv / manual / earlier), created,
+        # seed, strata, scored_in (iteration numbers), promoted (used as training).
+        # strata: {"pixels": {class: mapped pixel count}, "pixel_area": m2, "seed": int}
+        # for the map a stratified set was drawn from (None for other designs). Sets are
+        # history: only deleting one removes its points.
+        self.accuracy_samples = []
+        self.active_sample_id = None
 
     @staticmethod
     def load_pixel_limit():
@@ -2087,9 +2094,105 @@ class ObiaEngine:
                 'source': pd.Series(dtype='object'),
                 'predicted_class': pd.Series(dtype='object'),
                 'stratum': pd.Series(dtype='object'),
+                'sample_id': pd.Series(dtype='Int64'),
             },
             geometry=gpd.GeoSeries([], dtype='geometry'), crs=crs
         )
+
+    # --- validation sets ---
+    SAMPLE_DESIGN_LABELS = {"random": "Simple random", "stratified": "Stratified", "csv": "Imported CSV",
+                            "manual": "Manual", "earlier": "Earlier points"}
+
+    @property
+    def accuracy_strata(self):
+        """ The active set's strata (None when it is not a stratified set). """
+        s = self.accuracy_sample()
+        return None if s is None else s.get("strata")
+
+    def accuracy_sample(self, sample_id=None):
+        sid = self.active_sample_id if sample_id is None else int(sample_id)
+        return next((s for s in self.accuracy_samples if s["id"] == sid), None)
+
+    def new_accuracy_sample(self, design, name=None, seed=None, strata=None, note=None):
+        """ Adds an empty validation set, makes it the active one and returns it. """
+        sid = max((s["id"] for s in self.accuracy_samples), default=0) + 1
+        label = self.SAMPLE_DESIGN_LABELS.get(design, design)
+        s = {"id": sid, "name": name or f"Set {sid} ({label.lower()})", "design": design,
+             "created": time.strftime("%Y-%m-%d %H:%M"), "seed": seed, "strata": strata,
+             "scored_in": [], "promoted": False, "note": note}
+        self.accuracy_samples.append(s)
+        self.active_sample_id = sid
+        return s
+
+    def sample_points(self, sample_id=None):
+        """ The points of one set (the active one by default), as a slice of
+        accuracy_points_gdf that keeps its index; None when there are none. """
+        gdf = self.accuracy_points_gdf
+        sid = self.active_sample_id if sample_id is None else int(sample_id)
+        if gdf is None or sid is None or 'sample_id' not in gdf.columns:
+            return None
+        return gdf[gdf['sample_id'] == sid]
+
+    def delete_accuracy_sample(self, sample_id):
+        sid = int(sample_id)
+        self.accuracy_samples = [s for s in self.accuracy_samples if s["id"] != sid]
+        gdf = self.accuracy_points_gdf
+        if gdf is not None and 'sample_id' in gdf.columns:
+            self.accuracy_points_gdf = gdf[gdf['sample_id'] != sid].reset_index(drop=True)
+        if self.active_sample_id == sid:
+            self.active_sample_id = self.accuracy_samples[-1]["id"] if self.accuracy_samples else None
+
+    def adopt_unsampled_points(self, legacy_strata=None):
+        """ Older workspaces had one flat point list: its points become one set. Points
+        without a set (none in a current workspace) are put in it. """
+        gdf = self.accuracy_points_gdf
+        if gdf is None or len(gdf) == 0:
+            return None
+        if 'sample_id' not in gdf.columns:
+            gdf['sample_id'] = pd.Series([pd.NA] * len(gdf), dtype='Int64', index=gdf.index)
+        missing = gdf['sample_id'].isna()
+        if not missing.any():
+            return None
+        strat = legacy_strata if ('stratum' in gdf.columns and gdf.loc[missing, 'stratum'].notna().any()) else None
+        keep_active = self.active_sample_id
+        s = self.new_accuracy_sample("stratified" if strat else "earlier", seed=(strat or {}).get("seed"),
+                                     strata=strat)
+        if s["design"] == "earlier":
+            s["name"] = f"Set {s['id']} (earlier points)"
+        gdf.loc[missing, 'sample_id'] = s["id"]
+        gdf['sample_id'] = gdf['sample_id'].astype('Int64')
+        if keep_active is not None:
+            self.active_sample_id = keep_active
+        return s
+
+    def segment_ids_at(self, gdf):
+        """ The segment id under each point of gdf (None outside the image or before
+        segmentation), in gdf's order. """
+        seg = self.segmented_image
+        if seg is None or gdf is None or len(gdf) == 0 or self.ortho_meta is None:
+            return [None] * (0 if gdf is None else len(gdf))
+        inv = ~self.ortho_meta['transform']
+        h, w = seg.shape
+        out = []
+        for g in gdf.geometry:
+            c, r = inv * (g.x, g.y)
+            c, r = int(c), int(r)
+            out.append(int(seg[r, c]) if 0 <= r < h and 0 <= c < w else None)
+        return out
+
+    def _segments_of_existing_points(self):
+        """ Segments that already hold an accuracy point of any set: a new set avoids
+        them, so no object is judged twice across sets. """
+        return {s for s in self.segment_ids_at(self.accuracy_points_gdf) if s is not None}
+
+    def _append_points(self, new_gdf):
+        if self.accuracy_points_gdf is None or len(self.accuracy_points_gdf) == 0:
+            base = self._new_accuracy_points_gdf()
+        else:
+            base = self.accuracy_points_gdf
+        out = gpd.GeoDataFrame(pd.concat([base, new_gdf], ignore_index=True), crs=self.ortho_meta['crs'])
+        out['sample_id'] = out['sample_id'].astype('Int64')
+        self.accuracy_points_gdf = out
 
     def generate_random_accuracy_points(self, sample_size, exclude_segment_ids=None, source_label='expert_visual'):
         """
@@ -2116,17 +2219,15 @@ class ObiaEngine:
         """
         if self.ortho_data is None or self.valid_mask is None:
             raise ValueError("Load an orthomosaic before generating accuracy points.")
-        if self.accuracy_points_gdf is None:
-            self.accuracy_points_gdf = self._new_accuracy_points_gdf()
-
-        existing_count = len(self.accuracy_points_gdf)
         n_needed = max(0, int(sample_size))
         if n_needed == 0:
             return 0
 
         eligible = self.valid_mask.copy()
-        if exclude_segment_ids and self.segmented_image is not None:
-            eligible &= ~np.isin(self.segmented_image, list(exclude_segment_ids))
+        if self.segmented_image is not None:
+            avoid = set(exclude_segment_ids or ()) | self._segments_of_existing_points()
+            if avoid:
+                eligible &= ~np.isin(self.segmented_image, list(avoid))
 
         eligible_flat_idx = np.flatnonzero(eligible)
         if eligible_flat_idx.size == 0:
@@ -2160,6 +2261,7 @@ class ObiaEngine:
         transform = self.ortho_meta['transform']
         geoms = [Point(*(transform * (float(c) + 0.5, float(r) + 0.5))) for r, c in zip(rows, cols)]
 
+        sample = self.new_accuracy_sample("random")
         next_id = self.next_accuracy_point_id
         new_gdf = gpd.GeoDataFrame(
             {
@@ -2167,15 +2269,13 @@ class ObiaEngine:
                 'reference_class': [None] * n_draw,
                 'source': [source_label] * n_draw,
                 'predicted_class': [None] * n_draw,
+                'sample_id': [sample["id"]] * n_draw,
             },
             geometry=geoms, crs=self.ortho_meta['crs']
         )
         self.next_accuracy_point_id = next_id + n_draw
-
-        self.accuracy_points_gdf = gpd.GeoDataFrame(
-            pd.concat([self.accuracy_points_gdf, new_gdf], ignore_index=True), crs=self.ortho_meta['crs']
-        )
-        print(f" -> Generated {n_draw} new random reference point(s) ({existing_count + n_draw} total).")
+        self._append_points(new_gdf)
+        print(f" -> {sample['name']}: {n_draw} new simple-random reference point(s).")
         return n_draw
 
     def generate_stratified_accuracy_points(self, classified_raster, class_names_ordered, total,
@@ -2197,12 +2297,8 @@ class ObiaEngine:
         """
         if self.ortho_meta is None or classified_raster is None:
             raise ValueError("Classify the image before drawing a stratified sample (the strata are the map's classes).")
-        if self.accuracy_points_gdf is None:
-            self.accuracy_points_gdf = self._new_accuracy_points_gdf()
-        gdf = self.accuracy_points_gdf
-        if 'stratum' in gdf.columns and gdf['stratum'].notna().any():
-            # one sample per map: mixing two stratifications would break the weights
-            raise ValueError("A stratified sample already exists. Delete its points before drawing a new one.")
+        # Every draw is a new validation set with its own strata and weights, so sets
+        # drawn on different maps never mix.
         if seed is None:
             seed = int(np.random.SeedSequence().entropy % (2 ** 31))
         rng = np.random.default_rng(seed)
@@ -2217,8 +2313,10 @@ class ObiaEngine:
                  for c in classes}
 
         train = None
-        if exclude_segment_ids and self.segmented_image is not None:
-            train = np.isin(self.segmented_image, list(exclude_segment_ids))
+        if self.segmented_image is not None:
+            avoid = set(exclude_segment_ids or ()) | self._segments_of_existing_points()
+            if avoid:
+                train = np.isin(self.segmented_image, list(avoid))
         transform = self.ortho_meta['transform']
         rows_all, cols_all, strata = [], [], []
         drawn = {}
@@ -2243,6 +2341,12 @@ class ObiaEngine:
         n_draw = len(rows)
         geoms = [Point(*(transform * (float(c) + 0.5, float(r) + 0.5))) for r, c in zip(rows, cols)]
         order = rng.permutation(n_draw)   # labelling order not grouped by map class (less bias)
+        if n_draw == 0:
+            print(" -> No eligible pixels: no stratified set was made.")
+            return drawn
+        sample = self.new_accuracy_sample(
+            "stratified", seed=seed,
+            strata={"pixels": pixels, "pixel_area": abs(transform.a * transform.e), "seed": seed})
         next_id = self.next_accuracy_point_id
         new_gdf = gpd.GeoDataFrame(
             {
@@ -2251,25 +2355,24 @@ class ObiaEngine:
                 'source': [source_label] * n_draw,
                 'predicted_class': [None] * n_draw,
                 'stratum': [strata[k] for k in order],
+                'sample_id': [sample["id"]] * n_draw,
             },
             geometry=[geoms[k] for k in order], crs=self.ortho_meta['crs']
         )
         self.next_accuracy_point_id = next_id + n_draw
-        self.accuracy_points_gdf = gpd.GeoDataFrame(
-            pd.concat([self.accuracy_points_gdf, new_gdf], ignore_index=True), crs=self.ortho_meta['crs'])
-        self.accuracy_strata = {"pixels": pixels, "pixel_area": abs(transform.a * transform.e), "seed": seed}
-        print(f" -> Stratified sample (seed {seed}): {n_draw} points -- "
+        self._append_points(new_gdf)
+        print(f" -> {sample['name']} (seed {seed}): {n_draw} points -- "
               + ", ".join(f"{c} {n}" for c, n in drawn.items()) + ".")
         return drawn
 
-    def _stratified_estimates(self, labeled, class_names):
+    def _stratified_estimates(self, labeled, class_names, strata=None):
         """ Area-weighted accuracy and area estimates for a stratified random sample
         (Stehman 2014, eqs. for strata that need not equal the map classes): every
         quantity is a stratified mean (overall accuracy, class area proportions) or a
         ratio of two (user's, producer's accuracy), with standard errors from the
         within-stratum variances (finite-population correction ignored: millions of
         pixels per stratum). Uses only points that carry a stratum. """
-        st = self.accuracy_strata
+        st = strata if strata is not None else self.accuracy_strata
         pts = labeled[labeled['stratum'].notna()]
         Ntot = float(sum(st["pixels"].values()))
         W = {h: n / Ntot for h, n in st["pixels"].items() if n > 0}
@@ -2419,12 +2522,12 @@ class ObiaEngine:
                 f"rename the class in Tab 3."
             )
 
-        if self.accuracy_points_gdf is None:
-            self.accuracy_points_gdf = self._new_accuracy_points_gdf()
-
         n = len(df)
         if n == 0:
             return 0
+        stem = os.path.splitext(os.path.basename(csv_path))[0]
+        sample = self.new_accuracy_sample("csv", note=os.path.basename(csv_path))
+        sample["name"] = f"Set {sample['id']} ({stem})"
         geoms = [Point(x, y) for x, y in zip(df['x'], df['y'])]
         next_id = self.next_accuracy_point_id
         new_gdf = gpd.GeoDataFrame(
@@ -2434,22 +2537,22 @@ class ObiaEngine:
                 'source': (df['source'].fillna(source_label).tolist() if 'source' in df.columns
                            else [source_label] * n),
                 'predicted_class': [None] * n,
+                'sample_id': [sample["id"]] * n,
             },
             geometry=geoms, crs=self.ortho_meta['crs']
         )
         self.next_accuracy_point_id = next_id + n
-        self.accuracy_points_gdf = gpd.GeoDataFrame(
-            pd.concat([self.accuracy_points_gdf, new_gdf], ignore_index=True), crs=self.ortho_meta['crs']
-        )
+        self._append_points(new_gdf)
         print(f" -> Imported {n} ground-truth point(s) from CSV ({csv_path}).")
         return n
 
-    def export_accuracy_points_csv(self, csv_path):
+    def export_accuracy_points_csv(self, csv_path, sample_id=None):
         """ Writes the labelled accuracy points as x, y, class (+ point_id, crs) in the
         orthomosaic's CRS: only the reference labels, never the map's predictions, so
         another user can import them with import_accuracy_points_csv and assess their
-        own map against the same points. Returns the number written. """
-        gdf = self.accuracy_points_gdf
+        own map against the same points. sample_id: only that validation set's points.
+        Returns the number written. """
+        gdf = self.accuracy_points_gdf if sample_id is None else self.sample_points(sample_id)
         if gdf is None or len(gdf) == 0:
             return 0
         lab = gdf[gdf['reference_class'].notna()]
@@ -2475,8 +2578,7 @@ class ObiaEngine:
         point's id. """
         if self.ortho_meta is None:
             raise ValueError("Load an orthomosaic before adding accuracy points.")
-        if self.accuracy_points_gdf is None:
-            self.accuracy_points_gdf = self._new_accuracy_points_gdf()
+        sample = self.accuracy_sample() or self.new_accuracy_sample("manual")   # goes into the active set
 
         point_id = self.next_accuracy_point_id
         new_gdf = gpd.GeoDataFrame(
@@ -2485,13 +2587,12 @@ class ObiaEngine:
                 'reference_class': [reference_class],
                 'source': [source_label],
                 'predicted_class': [None],
+                'sample_id': [sample["id"]],
             },
             geometry=[Point(x, y)], crs=self.ortho_meta['crs']
         )
         self.next_accuracy_point_id = point_id + 1
-        self.accuracy_points_gdf = gpd.GeoDataFrame(
-            pd.concat([self.accuracy_points_gdf, new_gdf], ignore_index=True), crs=self.ortho_meta['crs']
-        )
+        self._append_points(new_gdf)
         return point_id
 
     def set_accuracy_point_class(self, point_ids, class_name):
@@ -2507,9 +2608,6 @@ class ObiaEngine:
         self.accuracy_points_gdf = self.accuracy_points_gdf[
             ~self.accuracy_points_gdf['point_id'].isin(ids)
         ].reset_index(drop=True)
-        gdf = self.accuracy_points_gdf
-        if 'stratum' not in gdf.columns or not gdf['stratum'].notna().any():
-            self.accuracy_strata = None   # no stratified points left: a new sample may be drawn
 
     def move_accuracy_point(self, point_id, x, y):
         if self.accuracy_points_gdf is None:
@@ -2519,7 +2617,7 @@ class ObiaEngine:
             return
         self.accuracy_points_gdf.loc[idx, 'geometry'] = Point(x, y)
 
-    def run_accuracy_assessment(self, classified_raster, class_names_ordered, workspace_dir):
+    def run_accuracy_assessment(self, classified_raster, class_names_ordered, workspace_dir, sample_id=None):
         """
         Reads predicted_class for every reference-labeled point off classified_raster
         (the same final raster Export Final Classified TIF writes -- this assesses the
@@ -2536,15 +2634,22 @@ class ObiaEngine:
         (raster value 0) pixel is bucketed as "Unclassified" rather than dropped, so it
         still shows up in the matrix instead of silently vanishing from the sample.
 
+        Scores one validation set (sample_id, the active set by default), with that set's
+        own strata for the area-weighted estimates.
+
         Returns a dict with the matrix (DataFrame), per-class accuracies, overall
         accuracy, sample size used, and the two output paths.
         """
         if self.accuracy_points_gdf is None or len(self.accuracy_points_gdf) == 0:
             raise ValueError("No accuracy points exist yet -- generate or import some first.")
-
-        labeled = self.accuracy_points_gdf[self.accuracy_points_gdf['reference_class'].notna()].copy()
+        sample = self.accuracy_sample(sample_id)
+        if sample is None:
+            raise ValueError("Choose a validation set to assess.")
+        pts = self.sample_points(sample["id"])
+        labeled = pts[pts['reference_class'].notna()].copy()
         if len(labeled) == 0:
-            raise ValueError("No accuracy points have a reference class assigned yet.")
+            raise ValueError(f"No point of {sample['name']} has a reference class assigned yet.")
+        sample_strata = sample.get("strata")
 
         transform = self.ortho_meta['transform']
         h, w = classified_raster.shape
@@ -2595,12 +2700,12 @@ class ObiaEngine:
         overall_accuracy = (diag_sum / grand_total) if grand_total > 0 else 0.0
 
         strat = None
-        if self.accuracy_strata is not None and 'stratum' in labeled and labeled['stratum'].notna().any():
-            strat = self._stratified_estimates(labeled, class_names_ordered)
+        if sample_strata is not None and 'stratum' in labeled and labeled['stratum'].notna().any():
+            strat = self._stratified_estimates(labeled, class_names_ordered, sample_strata)
             # Mapped areas from the map being assessed (it may differ from the map the
             # strata were drawn from, e.g. after merging classes and reclassifying).
             cnt = np.bincount(classified_raster.ravel(), minlength=len(class_names_ordered) + 1)
-            strat['mapped_ha'] = {c: cnt[i] * self.accuracy_strata["pixel_area"] / 1e4
+            strat['mapped_ha'] = {c: cnt[i] * sample_strata["pixel_area"] / 1e4
                                   for i, c in enumerate(class_names_ordered, start=1)}
 
         os.makedirs(workspace_dir, exist_ok=True)
@@ -2624,6 +2729,7 @@ class ObiaEngine:
         matrix_with_totals = matrix_with_totals.astype(int)
 
         with open(csv_path, 'w', newline='') as f:
+            f.write(f"Validation set,\"{sample['name']}\",design,{sample['design']}\n")
             f.write("Confusion Matrix (rows = Classified/Map, columns = Reference/Ground-Truth)\n")
             matrix_with_totals.to_csv(f)
             f.write("\nClass,User's Accuracy,Producer's Accuracy\n")
@@ -2671,4 +2777,5 @@ class ObiaEngine:
             'csv_path': csv_path,
             'n_labeled': len(labeled),
             'source_counts': source_counts,
+            'sample_id': sample["id"],
         }

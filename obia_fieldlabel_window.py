@@ -99,15 +99,18 @@ class PatchWorker(QObject):
 
 
 class NewSetDialog(QDialog):
-    def __init__(self, parent, n_all, n_unlabelled, default_name):
+    def __init__(self, parent, n_all, n_unlabelled, default_name, sample_name=""):
         super().__init__(parent)
         self.setWindowTitle("New Field Labelling Set")
         form = QFormLayout(self)
         self.name_edit = QLineEdit(default_name)
         form.addRow("Name:", self.name_edit)
+        src = QLabel(sample_name)
+        src.setToolTip("The validation set selected on the Accuracy tab. Pull fills only this set.")
+        form.addRow("From:", src)
         self.points_combo = QComboBox()
-        self.points_combo.addItem(f"Unlabelled accuracy points ({n_unlabelled})", "unlabelled")
-        self.points_combo.addItem(f"All accuracy points ({n_all})", "all")
+        self.points_combo.addItem(f"Unlabelled points ({n_unlabelled})", "unlabelled")
+        self.points_combo.addItem(f"All points ({n_all})", "all")
         if n_unlabelled == 0:
             self.points_combo.setCurrentIndex(1)
         form.addRow("Points:", self.points_combo)
@@ -417,13 +420,18 @@ class FieldLabelWindow(QDialog):
             if s["status"] == "used" and s.get("used_note"):
                 status = f"Used ({s['used_note']})"
             vals = [s["name"], s["total"], s["done"], agreed, review, status]
+            used = s["status"] == "used"
+            src = st.meta().get("sample_name")
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(str(v))
                 if c == 0:
                     it.setData(Qt.UserRole, sid)
-                    it.setToolTip(sid)
+                    it.setToolTip(sid + (f"\nFrom validation set: {src}" if src else ""))
                 elif c < 5:
                     it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                if used:   # labels already scored or used as training: greyed, cannot be pulled
+                    it.setForeground(QColor("#9a9a9a"))
+                    it.setToolTip(it.toolTip() + "\nUsed: its labels are already in, so it cannot be pulled again.")
                 self.sets_table.setItem(r, c, it)
         self.sets_table.blockSignals(False)
         row = ids.index(sel) if sel in ids else (len(ids) - 1 if ids else -1)
@@ -445,6 +453,7 @@ class FieldLabelWindow(QDialog):
         status = st.meta().get("status")
         self.close_btn.setText("Reopen Set" if status == "closed" else "Close Set")
         self.close_btn.setEnabled(status != "used")
+        self.pull_btn.setEnabled(status != "used")
         _, keep_hid, _ = self._selected_helper()
         stats = st.helper_stats()
         self.helpers_table.setRowCount(len(stats))
@@ -478,20 +487,27 @@ class FieldLabelWindow(QDialog):
 
     def new_set(self):
         m = self.main
-        gdf = m.engine.accuracy_points_gdf
+        sample = m.engine.accuracy_sample()
+        gdf = m._acc_points()
         if not m.workspace_dir or m.engine.ortho_path is None:
             QMessageBox.information(self, "Field Labelling", "Load an orthomosaic first.")
             return
-        if gdf is None or len(gdf) == 0:
+        if sample is None or gdf is None or len(gdf) == 0:
             QMessageBox.information(self, "Field Labelling",
-                                    "Generate accuracy points on the Accuracy tab first. A set is made from them.")
+                                    "Generate a validation set on the Accuracy tab first, and select it. "
+                                    "A labelling set is made from the selected validation set.")
+            return
+        if sample.get("scored_in") or sample.get("promoted"):
+            QMessageBox.information(self, "Field Labelling",
+                                    f"{sample['name']} was already scored or used as training, so its labels "
+                                    "are already in. Generate a fresh validation set to label.")
             return
         if not m.classes:
             QMessageBox.information(self, "Field Labelling", "Define the classes first.")
             return
         n_un = int(gdf["reference_class"].isna().sum())
         n_sets = len(self.registry.ids())
-        dlg = NewSetDialog(self, len(gdf), n_un, f"Validation {n_sets + 1}")
+        dlg = NewSetDialog(self, len(gdf), n_un, f"{sample['name']} labelling", sample["name"])
         if dlg.exec() != QDialog.Accepted:
             return
         sub = gdf if dlg.points_combo.currentData() == "all" else gdf[gdf["reference_class"].isna()]
@@ -515,7 +531,8 @@ class FieldLabelWindow(QDialog):
         kwargs = dict(workspace_dir=m.workspace_dir, name=dlg.name_edit.text().strip(), points=points,
                       classes=classes, ortho_path=m.engine.ortho_path, helpers=dlg.helpers(),
                       patch_m=dlg.patch_spin.value(), context_factor=dlg.context_spin.value(),
-                      overlap_frac=dlg.overlap_spin.value() / 100.0)
+                      overlap_frac=dlg.overlap_spin.value() / 100.0,
+                      sample_id=sample["id"], sample_name=sample["name"])
         prog = QProgressDialog("Cutting image patches…", "Cancel", 0, len(points), self)
         prog.setWindowTitle("New Field Labelling Set")
         prog.setWindowModality(Qt.WindowModal)
@@ -560,14 +577,14 @@ class FieldLabelWindow(QDialog):
 
     def pull_labels(self):
         sid, st = self._selected_set()
-        if st is None:
+        if st is None or st.meta().get("status") == "used":
             return
         n_set, n_kept, n_missing, review = self.main.apply_fieldlabel_results(st)
         msg = f"{n_set} label(s) copied to the Accuracy tab."
         if n_kept:
             msg += f" {n_kept} point(s) already had a class there and were left as they are."
         if n_missing:
-            msg += f" {n_missing} point(s) no longer exist on the Accuracy tab."
+            msg += f" {n_missing} point(s) are no longer in their validation set (it was deleted or edited)."
         if review:
             msg += (f" {review} point(s) need your decision (helpers disagreed or were unsure); they stay "
                     "unassigned on the Accuracy tab.")

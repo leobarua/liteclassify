@@ -766,8 +766,10 @@ class ObiaApp(QMainWindow):
 
     def apply_fieldlabel_results(self, store):
         """ Copies a task set's agreed labels to the matching accuracy points that have no
-        class yet. Returns (copied, already had a class, points gone, need review). """
-        gdf = self.engine.accuracy_points_gdf
+        class yet, within the validation set the task set was made from. Returns (copied,
+        already had a class, points gone, need review). """
+        sid = store.meta().get("sample_id")
+        gdf = self.engine.accuracy_points_gdf if sid is None else self.engine.sample_points(sid)
         if gdf is None or len(gdf) == 0:
             return 0, 0, len(store.point_ids()), 0
         valid = set(self.classes.keys())
@@ -786,8 +788,9 @@ class ObiaApp(QMainWindow):
             if pd.notna(gdf.at[i, "reference_class"]):
                 n_kept += 1
                 continue
-            gdf.at[i, "reference_class"] = r["label"]
-            gdf.at[i, "source"] = "field_labelling"
+            full = self.engine.accuracy_points_gdf   # gdf may be a slice (one set): write to the table
+            full.at[i, "reference_class"] = r["label"]
+            full.at[i, "source"] = "field_labelling"
             n_set += 1
         name = store.meta().get("name")
         print(f"Field Labelling: {n_set} label(s) from '{name}' copied to the Accuracy tab"
@@ -4093,6 +4096,42 @@ class ObiaApp(QMainWindow):
         gt_group.setLayout(gt_layout)
         col1_layout.addWidget(gt_group)
 
+        # --- Validation Sets: every Generate or CSV import makes a new set; the selected
+        # one is shown, labelled and assessed. Sets are history: nothing replaces them. ---
+        sets_group = QGroupBox("Validation Sets")
+        sets_layout = QVBoxLayout()
+        self.acc_sets_table = QTableWidget(0, 4)
+        self.acc_sets_table.setHorizontalHeaderLabels(["Set", "Points", "Labelled", "Status"])
+        hh = self.acc_sets_table.horizontalHeader()
+        hh.setSectionResizeMode(QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(0, QHeaderView.Stretch)
+        self.acc_sets_table.verticalHeader().setVisible(False)
+        self.acc_sets_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.acc_sets_table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.acc_sets_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.acc_sets_table.setToolTip(
+            "Each Generate or CSV import is its own validation set. The selected set is the one shown, "
+            "labelled, sent to Field Labelling and assessed. Score a fresh set for each new map: a set "
+            "already scored or used as training gives a score that is not independent.")
+        self.acc_sets_table.itemSelectionChanged.connect(self.on_accuracy_set_selected)
+        sets_layout.addWidget(self.acc_sets_table)
+        sets_btn_row = QHBoxLayout()
+        self.acc_set_rename_btn = QPushButton("Rename…")
+        self.acc_set_rename_btn.clicked.connect(self.rename_accuracy_set)
+        self.acc_set_train_btn = QPushButton("Use as Training…")
+        self.acc_set_train_btn.setToolTip(
+            "Add this set's labelled points to the training samples: the segment under each point joins "
+            "its class. Retrain afterwards. The set is then no longer independent for assessment.")
+        self.acc_set_train_btn.clicked.connect(self.promote_accuracy_set_to_training)
+        self.acc_set_delete_btn = QPushButton("Delete…")
+        self.acc_set_delete_btn.setToolTip("Delete this set and its points")
+        self.acc_set_delete_btn.clicked.connect(self.delete_accuracy_set)
+        for b in (self.acc_set_rename_btn, self.acc_set_train_btn, self.acc_set_delete_btn):
+            sets_btn_row.addWidget(b)
+        sets_layout.addLayout(sets_btn_row)
+        sets_group.setLayout(sets_layout)
+        col1_layout.addWidget(sets_group, 1)
+
         # --- Classes (live tally, not a target tracker -- see plan doc). Given the
         # stretch factor below, this expands to fill all of column 1's remaining
         # height, matching Tab 2's Class Management group treatment. ---
@@ -4126,15 +4165,16 @@ class ObiaApp(QMainWindow):
         self.iter_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.iter_table.setToolTip(
             "Each Run Accuracy Assessment is kept here with the classes and training samples, Discover "
-            "group names, accuracy points and classified map it was run on. Restore one to undo later "
+            "group names, the validation set it scored and the classified map. Restore one to undo later "
             "changes that lowered accuracy. Double-click a row to see its results.")
         self.iter_table.itemSelectionChanged.connect(self._sync_iteration_buttons)
         self.iter_table.itemDoubleClicked.connect(lambda *_: self.view_iteration_results())
         iter_layout.addWidget(self.iter_table)
         iter_btn_row = QHBoxLayout()
         self.iter_restore_btn = QPushButton("Restore")
-        self.iter_restore_btn.setToolTip("Return the training samples, class names, Discover group names, "
-                                         "accuracy points and classified map to this iteration")
+        self.iter_restore_btn.setToolTip("Return the training samples, class names, Discover group names "
+                                         "and classified map to this iteration. Validation sets are kept "
+                                         "as they are.")
         self.iter_restore_btn.clicked.connect(self.restore_selected_iteration)
         self.iter_view_btn = QPushButton("Results")
         self.iter_view_btn.setToolTip("Show this iteration's error matrix")
@@ -4197,13 +4237,14 @@ class ObiaApp(QMainWindow):
         self.acc_design_combo.currentIndexChanged.connect(
             lambda i: self.acc_min_row.setVisible(i == 1))
         gen_row = QHBoxLayout()
-        gen_row.addWidget(QLabel("Points to Add:"))
+        gen_row.addWidget(QLabel("Points:"))
         self.acc_sample_size_spinbox = QSpinBox()
         self.acc_sample_size_spinbox.setRange(1, 20000)
         self.acc_sample_size_spinbox.setValue(200)
         gen_row.addWidget(self.acc_sample_size_spinbox)
-        gen_points_btn = QPushButton("Generate")
-        gen_points_btn.setToolTip("Add this many simple-random reference points")
+        gen_points_btn = QPushButton("Generate New Set")
+        gen_points_btn.setToolTip("Draw a new validation set of this many points. It avoids training segments "
+                                  "and the segments of points in earlier sets.")
         gen_points_btn.clicked.connect(self.generate_accuracy_points)
         gen_row.addWidget(gen_points_btn)
         gen_layout.addLayout(gen_row)
@@ -4452,6 +4493,7 @@ class ObiaApp(QMainWindow):
         """ Central refresh -- called after essentially any accuracy-point mutation
         (generate, import, assign, delete, move) or any class-management change that
         could affect the tally/colors/dropdowns. """
+        self.update_accuracy_sets_table()
         self.update_accuracy_classes_table()
         self.update_accuracy_assign_combo()
         self.update_accuracy_point_list()
@@ -4459,8 +4501,162 @@ class ObiaApp(QMainWindow):
         self.update_accuracy_warn_label()
         self.update_accuracy_map_display()
 
+    # --- validation sets ---
+    def _acc_points(self):
+        """ The points of the selected validation set (what the tab shows and assesses). """
+        return self.engine.sample_points()
+
+    @staticmethod
+    def _sample_status(s):
+        if s.get("promoted"):
+            return "training"
+        return "scored" if s.get("scored_in") else "open"
+
+    def validation_samples(self):
+        """ Every validation set as a plain dict, oldest first: id, name, design, created,
+        n_points, n_labelled, status (open / scored / training), scored_in, promoted, seed,
+        active. For the report and the Field Labelling window. """
+        out = []
+        for s in self.engine.accuracy_samples:
+            pts = self.engine.sample_points(s["id"])
+            n = 0 if pts is None else len(pts)
+            lab = 0 if pts is None else int(pts['reference_class'].notna().sum())
+            out.append({"id": s["id"], "name": s["name"], "design": s["design"], "created": s.get("created"),
+                        "n_points": n, "n_labelled": lab, "status": self._sample_status(s),
+                        "scored_in": list(s.get("scored_in") or []), "promoted": bool(s.get("promoted")),
+                        "seed": s.get("seed"), "active": s["id"] == self.engine.active_sample_id})
+        return out
+
+    def update_accuracy_sets_table(self):
+        if not hasattr(self, "acc_sets_table"):
+            return
+        t = self.acc_sets_table
+        rows = self.validation_samples()
+        t.blockSignals(True)
+        t.setRowCount(len(rows))
+        for r, s in enumerate(rows):
+            status = {"open": "open", "scored": "scored", "training": "training"}[s["status"]]
+            if s["scored_in"]:
+                status += " (it. " + ", ".join(str(n) for n in s["scored_in"]) + ")"
+            vals = [s["name"], s["n_points"], s["n_labelled"], status]
+            for c, v in enumerate(vals):
+                it = QTableWidgetItem(str(v))
+                it.setData(Qt.UserRole, s["id"])
+                if c in (1, 2):
+                    it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                design = self.engine.SAMPLE_DESIGN_LABELS.get(s["design"], s["design"])
+                it.setToolTip(f"{s['name']}\n{design}, created {s['created']}"
+                              + (f", seed {s['seed']}" if s["seed"] is not None else ""))
+                if s["status"] != "open":
+                    it.setForeground(QColor("#888888"))
+                t.setItem(r, c, it)
+            if s["active"]:
+                t.selectRow(r)
+        if not rows:
+            t.clearSelection()
+        t.blockSignals(False)
+        on = self.engine.accuracy_sample() is not None
+        for b in (self.acc_set_rename_btn, self.acc_set_train_btn, self.acc_set_delete_btn):
+            b.setEnabled(on)
+
+    def on_accuracy_set_selected(self):
+        rows = self.acc_sets_table.selectionModel().selectedRows()
+        if not rows:
+            return
+        sid = self.acc_sets_table.item(rows[0].row(), 0).data(Qt.UserRole)
+        if sid == self.engine.active_sample_id:
+            return
+        self.engine.active_sample_id = int(sid)
+        self.acc_checked_point_ids = set()
+        self.acc_nav_index = -1
+        self.refresh_accuracy_ui()
+
+    def rename_accuracy_set(self):
+        s = self.engine.accuracy_sample()
+        if s is None:
+            return
+        name, ok = QInputDialog.getText(self, "Rename Validation Set", "Name:", text=s["name"])
+        if ok and name.strip():
+            s["name"] = name.strip()
+            self.refresh_accuracy_ui()
+
+    def delete_accuracy_set(self):
+        s = self.engine.accuracy_sample()
+        if s is None:
+            return
+        pts = self.engine.sample_points(s["id"])
+        n = 0 if pts is None else len(pts)
+        extra = ""
+        if s.get("scored_in"):
+            extra = (" It was scored in iteration " + ", ".join(str(i) for i in s["scored_in"])
+                     + "; those iterations keep their results.")
+        if QMessageBox.question(self, "Delete Validation Set",
+                                f"Delete {s['name']} and its {n} point(s)?{extra} This cannot be undone.",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.engine.delete_accuracy_sample(s["id"])
+        self.acc_checked_point_ids = set()
+        self.acc_nav_index = -1
+        print(f"Deleted validation set '{s['name']}' ({n} point(s)).")
+        self.refresh_accuracy_ui()
+
+    def promote_accuracy_set_to_training(self):
+        """ The set's labelled points become training samples: the segment under each
+        point joins the point's class. Field Labelling labels are only the agreed ones
+        (disagree/unsure are never pulled). """
+        s = self.engine.accuracy_sample()
+        if s is None:
+            return
+        if self.engine.segmented_image is None:
+            print("Use as Training: run the segmentation first.")
+            return
+        pts = self.engine.sample_points(s["id"])
+        lab = pts[pts['reference_class'].notna() & pts['reference_class'].isin(list(self.classes))] \
+            if pts is not None else None
+        if lab is None or len(lab) == 0:
+            QMessageBox.information(self, "Use as Training", f"{s['name']} has no labelled points yet.")
+            return
+        segs = self.engine.segment_ids_at(lab)
+        pairs = [(sid, c) for sid, c in zip(segs, lab['reference_class']) if sid is not None and sid > 0]
+        msg = (f"Add the {len(pairs)} labelled point(s) of {s['name']} to the training samples? The segment "
+               "under each point joins its class. Retrain afterwards.\n\nThis set then no longer gives an "
+               "independent accuracy: assess the next map with a fresh set.")
+        if s.get("promoted"):
+            msg = f"{s['name']} was already used as training. Add its points again?\n\n" + msg
+        if QMessageBox.question(self, "Use as Training", msg, QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.No) != QMessageBox.Yes:
+            return
+        conflicts = 0
+        for seg_id, cls in pairs:
+            for name, data in self.classes.items():
+                if name != cls and seg_id in data["training_segments"]:
+                    data["training_segments"].discard(seg_id)
+                    conflicts += 1
+            self.classes[cls]["training_segments"].add(seg_id)
+        s["promoted"] = True
+        self._lock_fieldlabel_sets_for_sample(s, f"used as training, {time.strftime('%Y-%m-%d %H:%M')}")
+        self.rebuild_sample_class_map()
+        self.update_list_widget_counts()
+        print(f"{s['name']}: {len(pairs)} point(s) added as training samples"
+              + (f" ({conflicts} segment(s) moved from another class)." if conflicts else ".")
+              + " Retrain the classifier to use them.")
+        self.refresh_accuracy_ui()
+
+    def _lock_fieldlabel_sets_for_sample(self, sample, note):
+        """ Field Labelling sets of this validation set count as used once it is scored or
+        used as training: their labels are already in, so they cannot be pulled again. """
+        pts = self.engine.sample_points(sample["id"])
+        ids = [] if pts is None else [int(p) for p in pts['point_id']]
+        for st in self._fieldlabel_sets_for(ids).values():
+            m = st.meta()
+            if m.get("sample_id") not in (None, sample["id"]):
+                continue
+            if m.get("status") != "used":
+                st.set_meta(status="used", used_note=note)
+                print(f" -> Field Labelling set '{m.get('name')}' is now locked ({note}).")
+
     def update_accuracy_classes_table(self):
-        gdf = self.engine.accuracy_points_gdf
+        gdf = self._acc_points()
         counts = {}
         if gdf is not None and len(gdf) > 0:
             counts = gdf['reference_class'].value_counts().to_dict()
@@ -4508,8 +4704,8 @@ class ObiaApp(QMainWindow):
         self.acc_filter_combo.blockSignals(False)
 
     def get_filtered_accuracy_points(self):
-        """ point_ids matching the current filter dropdown, in table order. """
-        gdf = self.engine.accuracy_points_gdf
+        """ point_ids of the selected set matching the current filter dropdown, in table order. """
+        gdf = self._acc_points()
         if gdf is None or len(gdf) == 0:
             return []
         filt = self.acc_filter_combo.currentText() if hasattr(self, 'acc_filter_combo') else "All"
@@ -4530,7 +4726,7 @@ class ObiaApp(QMainWindow):
         scroll_val = self.acc_point_list.verticalScrollBar().value()
         self.acc_point_list.blockSignals(True)
         self.acc_point_list.clear()
-        gdf = self.engine.accuracy_points_gdf
+        gdf = self._acc_points()
         filtered_ids = self.get_filtered_accuracy_points()
         by_id = {int(r.point_id): r for r in gdf.itertuples(index=False)} if gdf is not None else {}
         class_colors = {name: data["color"] for name, data in self.classes.items()}
@@ -4693,7 +4889,7 @@ class ObiaApp(QMainWindow):
     def find_nearest_accuracy_point(self, pos, max_dist_px=None):
         """ Nearest point within about 10 screen pixels (markers are drawn at a fixed
         on-screen size, so the click tolerance follows the zoom). """
-        gdf = self.engine.accuracy_points_gdf
+        gdf = self._acc_points()
         if gdf is None or len(gdf) == 0 or self.engine.ortho_meta is None:
             return None
         if max_dist_px is None:
@@ -4874,7 +5070,7 @@ class ObiaApp(QMainWindow):
             os.makedirs(self.workspace_dir, exist_ok=True)
 
     def export_accuracy_points(self):
-        gdf = self.engine.accuracy_points_gdf
+        gdf = self._acc_points()
         n_lab = 0 if gdf is None else int(gdf['reference_class'].notna().sum())
         if n_lab == 0:
             print("Export Points: no labelled accuracy points yet.")
@@ -4884,13 +5080,37 @@ class ObiaApp(QMainWindow):
         if not path:
             return
         try:
-            n = self.engine.export_accuracy_points_csv(path)
+            n = self.engine.export_accuracy_points_csv(path, sample_id=self.engine.active_sample_id)
         except Exception as e:
             QMessageBox.critical(self, "Export Points", f"Could not write the CSV:\n{e}")
             return
         skipped = len(gdf) - n
         print(f"Exported {n} labelled accuracy point(s) to {path}"
               + (f" ({skipped} unlabelled left out)." if skipped else "."))
+
+    def _accuracy_sets_session(self):
+        """ The session.json keys for the validation sets (the points are in the gpkg). """
+        return {"accuracy_next_point_id": self.engine.next_accuracy_point_id,
+                "accuracy_samples": json.loads(json.dumps(self.engine.accuracy_samples, default=float)),
+                "accuracy_active_sample": self.engine.active_sample_id,
+                "accuracy_strata": None}   # replaced by each set's own strata
+
+    def _load_accuracy_sets(self, session_data, gdf):
+        """ Restores the validation sets; an older workspace's flat point list becomes one
+        set (with its strata, if it was a stratified sample). """
+        e = self.engine
+        e.accuracy_points_gdf = gdf
+        e.accuracy_samples = [dict(s) for s in (session_data.get("accuracy_samples") or [])]
+        for s in e.accuracy_samples:
+            s.setdefault("scored_in", [])
+            s.setdefault("promoted", False)
+            s.setdefault("strata", None)
+        e.active_sample_id = session_data.get("accuracy_active_sample")
+        adopted = e.adopt_unsampled_points(legacy_strata=session_data.get("accuracy_strata"))
+        if adopted is not None:
+            print(f" -> The earlier accuracy points are now '{adopted['name']}'.")
+        if e.accuracy_sample() is None:
+            e.active_sample_id = e.accuracy_samples[-1]["id"] if e.accuracy_samples else None
 
     def save_accuracy_progress(self):
         """ Lightweight manual save for accuracy points only -- writes
@@ -4915,8 +5135,7 @@ class ObiaApp(QMainWindow):
                 with open(session_json, 'r') as f:
                     session_data = json.load(f)
                 session_data["accuracy_sample_size"] = self.acc_sample_size_spinbox.value()
-                session_data["accuracy_strata"] = self.engine.accuracy_strata
-                session_data["accuracy_next_point_id"] = self.engine.next_accuracy_point_id
+                session_data.update(self._accuracy_sets_session())
                 with open(session_json, 'w') as f:
                     json.dump(session_data, f, indent=4)
             else:
@@ -4956,7 +5175,7 @@ class ObiaApp(QMainWindow):
         self.update_accuracy_point_list()
 
     def update_accuracy_warn_label(self):
-        gdf = self.engine.accuracy_points_gdf
+        gdf = self._acc_points()
         if gdf is None or len(gdf) == 0:
             self.acc_warn_label.setText("")
             return
@@ -4976,7 +5195,7 @@ class ObiaApp(QMainWindow):
     def draw_accuracy_point_markers(self, qimg=None):
         """ Accuracy points as vector markers over the map (radius 6 px, 70 % opacity), so
         the land under them stays visible and nothing full-size is redrawn per click. """
-        gdf = self.engine.accuracy_points_gdf
+        gdf = self._acc_points()
         if gdf is None or len(gdf) == 0 or self.engine.ortho_meta is None:
             self.acc_viewer.set_markers([])
             return
@@ -4995,9 +5214,10 @@ class ObiaApp(QMainWindow):
         self.acc_viewer.set_markers(markers, opacity=0.7)
 
     def run_accuracy_assessment(self):
-        gdf = self.engine.accuracy_points_gdf
-        if gdf is None or len(gdf) == 0:
-            print("Error: No accuracy points exist yet -- generate or import some first.")
+        sample = self.engine.accuracy_sample()
+        gdf = self._acc_points()
+        if sample is None or gdf is None or len(gdf) == 0:
+            print("Error: No validation set with points is selected -- generate or import one first.")
             return
         if not self.classes:
             print("Error: Define classes in Tab 3 first.")
@@ -5014,36 +5234,41 @@ class ObiaApp(QMainWindow):
         if unassigned > 0:
             reply = QMessageBox.question(
                 self, "Run Accuracy Assessment",
-                f"{unassigned} of {total} points are still unassigned and will be excluded from this run. Continue?",
+                f"{unassigned} of {total} points of {sample['name']} are still unassigned and will be excluded "
+                "from this run. Continue?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No
             )
             if reply != QMessageBox.Yes:
                 return
 
-        # Single use: points labelled through a Field Labelling set that already scored an
-        # earlier map would give a second, optimistic score (training was guided by them).
-        labelled_ids = [int(p) for p in gdf.loc[gdf['reference_class'].notna(), 'point_id']]
-        fl_sets = self._fieldlabel_sets_for(labelled_ids)
-        used = [st.meta() for st in fl_sets.values() if st.meta().get("status") == "used"]
-        if used:
-            names = ", ".join(f"'{m.get('name')}' ({m.get('used_note')})" for m in used)
+        # Single use: a set that already scored a map, or that was used as training, gives a
+        # second, optimistic score (training since then was guided by it). Allowed, but the
+        # iteration is flagged as not independent.
+        reasons = []
+        if sample.get("scored_in"):
+            reasons.append("it already scored iteration " + ", ".join(str(n) for n in sample["scored_in"]))
+        if sample.get("promoted"):
+            reasons.append("its points were used as training samples")
+        independent = not reasons
+        if reasons:
             reply = QMessageBox.warning(
                 self, "Run Accuracy Assessment",
-                f"Some of these points come from a set that was already used for an assessment: {names}.\n\n"
-                "An accuracy point set is good for one assessment only. Retraining since then was guided by "
-                "those points, so a second score on them is not independent. Draw a fresh set of points for "
-                "this map instead.\n\nRun anyway?",
+                f"{sample['name']} is not independent of this map: {' and '.join(reasons)}.\n\n"
+                "A validation set gives an independent score once. Generate a fresh set for this map for "
+                "the accuracy you report. Run anyway? The iteration is marked as not independent.",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if reply != QMessageBox.Yes:
                 return
 
         try:
-            print("Running accuracy assessment against the final classified map...")
+            print(f"Running accuracy assessment of {sample['name']} against the final classified map...")
             QApplication.processEvents()
             class_names_ordered = list(self.classes.keys())
             result = self.engine.run_accuracy_assessment(
-                self.sieved_classified_raster_ints, class_names_ordered, self.workspace_dir
+                self.sieved_classified_raster_ints, class_names_ordered, self.workspace_dir,
+                sample_id=sample["id"]
             )
+            result["independent"] = independent
             print(f"Accuracy assessment complete: Overall Accuracy = {result['overall_accuracy'] * 100:.1f}% "
                   f"({result['n_labeled']} labeled points used).")
             st = result.get('stratified')
@@ -5065,11 +5290,13 @@ class ObiaApp(QMainWindow):
         else:
             print(f"Warning: could not write {png_path}")
         it = self._record_iteration(result, image)
-        for st in fl_sets.values():
-            if st.meta().get("status") != "used":
-                st.set_meta(status="used", used_note=f"iteration {it['n']}, {it['time']}")
-                print(f" -> Field Labelling set '{st.meta().get('name')}' is now locked (used for iteration {it['n']}).")
-        self.show_accuracy_matrix_dialog(image, f"Saved to: {png_path}", f"Iteration {it['n']}")
+        sample.setdefault("scored_in", []).append(it["n"])
+        self._lock_fieldlabel_sets_for_sample(sample, f"iteration {it['n']}, {it['time']}")
+        self.refresh_accuracy_ui()
+        note = f"{sample['name']}. Saved to: {png_path}"
+        if not independent:
+            note = "Not independent: " + note
+        self.show_accuracy_matrix_dialog(image, note, f"Iteration {it['n']}")
 
     def show_accuracy_matrix_dialog(self, image, note, title_suffix=None):
         """ Shows the styled confusion-matrix figure (also saved as accuracy_matrix.png
@@ -5169,7 +5396,15 @@ class ObiaApp(QMainWindow):
         """ Snapshots the state an assessment was run on (or, with no result, the current
         state as an unassessed checkpoint) and adds it to the Iterations list. """
         classes, groups, points = self._current_iteration_state()
+        key = self._iteration_key(classes, groups, None)   # what a restore replaces (not the sets)
         st = (result or {}).get("stratified")
+        sample = self.engine.accuracy_sample((result or {}).get("sample_id"))
+        if sample is not None:   # keep the points of the set this iteration scored
+            sp = self.engine.sample_points(sample["id"])
+            points = None if sp is None or len(sp) == 0 else sp.copy()
+
+        def acc_dict(d):
+            return None if d is None else {k: (None if v is None else float(v)) for k, v in d.items()}
         it = {
             "n": max([i["n"] for i in self.iterations], default=0) + 1,
             "time": time.strftime("%Y-%m-%d %H:%M"),
@@ -5181,8 +5416,16 @@ class ObiaApp(QMainWindow):
             "groups": groups,
             "points": points,
             "next_point_id": int(self.engine.next_accuracy_point_id),
-            "strata": (json.loads(json.dumps(self.engine.accuracy_strata, default=float))
-                       if self.engine.accuracy_strata else None),
+            "strata": (json.loads(json.dumps(sample["strata"], default=float))
+                       if sample is not None and sample.get("strata") else None),
+            # the validation set this iteration scored (for the report)
+            "sample_id": None if sample is None else sample["id"],
+            "sample_name": None if sample is None else sample["name"],
+            "sample_design": None if sample is None else sample["design"],
+            "sample_n_points": 0 if points is None else int(len(points)),
+            "independent": None if result is None else bool(result.get("independent", True)),
+            "users_accuracy": acc_dict((result or {}).get("users_accuracy")),
+            "producers_accuracy": acc_dict((result or {}).get("producers_accuracy")),
             "lut": self._class_map_lut(),
             "sieve": int(self.gen_spinbox.value()),
             "refine": self._refine_settings(),
@@ -5191,7 +5434,7 @@ class ObiaApp(QMainWindow):
             "seg_shape": list(self.engine.segmented_image.shape),
             "image": image,
         }
-        it["key"] = self._iteration_key(classes, groups, points)
+        it["key"] = key
         self.iterations.append(it)
         self.refresh_iteration_table(select_n=it["n"])
         what = "Iteration" if result is not None else "Checkpoint"
@@ -5207,6 +5450,9 @@ class ObiaApp(QMainWindow):
     def _iteration_summary(self, it):
         n_samples, labeled = self._iteration_counts(it)
         parts = [f"{len(it['classes'])} classes", f"{n_samples} training samples", f"{labeled} labeled points"]
+        if it.get("sample_name"):
+            parts.append(f"scored on {it['sample_name']}"
+                         + (" (not independent)" if it.get("independent") is False else ""))
         if it["groups"] is not None:
             named = sum(1 for g in it["groups"]["groups"].values() if g.get("status") == "named")
             parts.append(f"{named} named groups")
@@ -5299,16 +5545,17 @@ class ObiaApp(QMainWindow):
             print("Restore Error: this iteration belongs to a segmentation that is no longer loaded.")
             return
 
-        current_kept = self._iteration_key(*self._current_iteration_state()) in {i["key"] for i in self.iterations}
+        classes, groups, _ = self._current_iteration_state()
+        current_kept = self._iteration_key(classes, groups, None) in {i["key"] for i in self.iterations}
         box = QMessageBox(self)
         box.setWindowTitle("Restore Iteration")
         box.setIcon(QMessageBox.Question)
         acc = f" (Overall Accuracy {it['oa'] * 100:.1f}%)" if it["oa"] is not None else ""
         box.setText(f"Return to iteration {it['n']}{acc}?")
         box.setInformativeText(
-            "The classes and their training samples, Discover group names, accuracy points and classified "
-            "map are replaced with the ones from that iteration, and the classifier is retrained on its "
-            "samples. Other iterations stay in the list.")
+            "The classes and their training samples, Discover group names and classified map are replaced "
+            "with the ones from that iteration, and the classifier is retrained on its samples. Validation "
+            "sets are not changed. Other iterations stay in the list.")
         keep_check = QCheckBox("First keep the current state in the list as a checkpoint")
         keep_check.setChecked(not current_kept)
         box.setCheckBox(keep_check)
@@ -5352,12 +5599,7 @@ class ObiaApp(QMainWindow):
         self._discover_restore_groups(json.loads(json.dumps(it["groups"])) if it["groups"] else None,
                                       f"restored from iteration {it['n']}")
 
-        # accuracy points (ids keep counting up, so a point added later never reuses an id)
-        self.engine.accuracy_points_gdf = None if it["points"] is None else it["points"].copy()
-        self.engine.next_accuracy_point_id = max(int(it["next_point_id"]), int(self.engine.next_accuracy_point_id))
-        self.engine.accuracy_strata = json.loads(json.dumps(it["strata"])) if it["strata"] else None
-        self.acc_checked_point_ids = set()
-        self.acc_nav_index = -1
+        # Validation sets are history: a restore leaves them as they are.
 
         # classifier settings, then the model (same samples -> same forest) and the map
         self.use_deep_check.setChecked(it["use_deep"])
@@ -5437,6 +5679,9 @@ class ObiaApp(QMainWindow):
             acc_gdf['stratum'] = None
         for col in ('reference_class', 'predicted_class', 'stratum'):
             acc_gdf[col] = acc_gdf[col].astype(object).where(acc_gdf[col].notna(), None)
+        if 'sample_id' not in acc_gdf.columns:
+            acc_gdf['sample_id'] = pd.NA
+        acc_gdf['sample_id'] = pd.to_numeric(acc_gdf['sample_id'], errors='coerce').astype('Int64')
         return acc_gdf
 
     def sync_classified_button_label(self):
@@ -6647,8 +6892,11 @@ class ObiaApp(QMainWindow):
             # point. This writes to the same accuracy_points.gpkg path Run Accuracy
             # Assessment itself writes at the end of a run, so there's one file, not
             # two competing copies.
+            acc_gpkg = os.path.join(self.workspace_dir, "accuracy_points.gpkg")
             if self.engine.accuracy_points_gdf is not None and len(self.engine.accuracy_points_gdf) > 0:
-                self.engine.accuracy_points_gdf.to_file(os.path.join(self.workspace_dir, "accuracy_points.gpkg"), driver="GPKG")
+                self.engine.accuracy_points_gdf.to_file(acc_gpkg, driver="GPKG")
+            elif os.path.exists(acc_gpkg) and not self.engine.accuracy_samples:
+                os.remove(acc_gpkg)   # every set was deleted
 
             session_data = {
                 "n_segments": self.n_segments_spinbox.value(),
@@ -6660,10 +6908,9 @@ class ObiaApp(QMainWindow):
                 "feature_pixel_size": self.engine.feature_pixel_size,
                 "dsm_path": self.engine.dsm_path,
                 "accuracy_sample_size": self.acc_sample_size_spinbox.value(),
-                "accuracy_next_point_id": self.engine.next_accuracy_point_id,
                 "accuracy_design": self.acc_design_combo.currentIndex(),
                 "accuracy_min_per_class": self.acc_min_per_class_spinbox.value(),
-                "accuracy_strata": self.engine.accuracy_strata,
+                **self._accuracy_sets_session(),
                 "use_deep_in_classifier": self.use_deep_check.isChecked(),
                 "deep_backbone": None if self.deep is None else self.deep.get("backbone", od.DEFAULT_BACKBONE),
                 "greenness_refinement": self._refine_settings(),
@@ -6886,13 +7133,10 @@ class ObiaApp(QMainWindow):
             self.engine.next_accuracy_point_id = session_data.get("accuracy_next_point_id", 1)
             self.acc_design_combo.setCurrentIndex(session_data.get("accuracy_design", 0))
             self.acc_min_per_class_spinbox.setValue(session_data.get("accuracy_min_per_class", 50))
-            self.engine.accuracy_strata = session_data.get("accuracy_strata")
             self.use_deep_check.setChecked(bool(session_data.get("use_deep_in_classifier", False)))
             acc_gpkg = os.path.join(self.workspace_dir, "accuracy_points.gpkg")
-            if os.path.exists(acc_gpkg):
-                self.engine.accuracy_points_gdf = self._read_accuracy_gpkg(acc_gpkg)
-            else:
-                self.engine.accuracy_points_gdf = None
+            self._load_accuracy_sets(session_data,
+                                     self._read_accuracy_gpkg(acc_gpkg) if os.path.exists(acc_gpkg) else None)
             self.acc_checked_point_ids = set()
             self.acc_nav_index = -1
             self.refresh_accuracy_ui()
