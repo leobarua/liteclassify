@@ -29,6 +29,7 @@ from obia_ui import GroupCard, ChipPickerDialog, make_chip_qimage, chip_strip_pi
 from obia_ui import ChipGallery, ClassNameCombo, suggest_class_color, rgba_premultiplied, ElidedInfoLabel
 import obia_discover as od
 from obia_odm_window import OdmWindow, saved_job
+import obia_fieldlabel as fl
 import shutil
 
 import app_info
@@ -532,6 +533,10 @@ class ObiaApp(QMainWindow):
         # WebODM: a job left running by an earlier session shows in the status bar and is
         # picked up again (the window itself stays closed until asked for).
         self.odm_window = None
+        # Field Labelling: task sets of this workspace, and the web server helpers use.
+        self.fieldlabel_registry = fl.SetRegistry()
+        self.fieldlabel_server = None
+        self.fieldlabel_window = None
         self.odm_status_btn = QPushButton()
         self.odm_status_btn.setFlat(True)
         self.odm_status_btn.setToolTip("Show the WebODM window")
@@ -589,6 +594,11 @@ class ObiaApp(QMainWindow):
         self.act_import_dsm = import_menu.addAction("&DSM…", self.browse_for_dsm)
         import_menu.addSeparator()
         self.act_import_csv = import_menu.addAction("&Ground Truth CSV…", self.import_ground_truth_csv)
+
+        tools_menu = mb.addMenu("&Tools")
+        self.act_fieldlabel = tools_menu.addAction("&Field Labelling…", self.open_fieldlabel_window)
+        self.act_fieldlabel.setStatusTip("Let helpers label accuracy points from their phones over this PC's "
+                                         "network or hotspot")
 
         about_menu = mb.addMenu("&About")
         self.act_manual = about_menu.addAction("&Manual", lambda: QDesktopServices.openUrl(QUrl(MANUAL_URL)))
@@ -733,9 +743,66 @@ class ObiaApp(QMainWindow):
         if self.confirm_discard_changes("Close Lite Classify"):
             if self.odm_window is not None and self.odm_window.is_running():
                 self.odm_window.detach()   # WebODM keeps going; picked up on the next start
+            self.stop_fieldlabel_server()
+            self.fieldlabel_registry.close()
             event.accept()
         else:
             event.ignore()
+
+    # --- Field Labelling (Tools > Field Labelling) ---
+    def open_fieldlabel_window(self):
+        if self.fieldlabel_window is None:
+            from obia_fieldlabel_window import FieldLabelWindow
+            self.fieldlabel_window = FieldLabelWindow(self)
+        self.fieldlabel_window.show()
+        self.fieldlabel_window.raise_()
+        self.fieldlabel_window.activateWindow()
+
+    def stop_fieldlabel_server(self):
+        if self.fieldlabel_server is not None:
+            self.fieldlabel_server.stop()
+            self.fieldlabel_server = None
+            print("Field Labelling server stopped.")
+
+    def apply_fieldlabel_results(self, store):
+        """ Copies a task set's agreed labels to the matching accuracy points that have no
+        class yet. Returns (copied, already had a class, points gone, need review). """
+        gdf = self.engine.accuracy_points_gdf
+        if gdf is None or len(gdf) == 0:
+            return 0, 0, len(store.point_ids()), 0
+        valid = set(self.classes.keys())
+        idx = {int(p): i for i, p in zip(gdf.index, gdf["point_id"])}
+        n_set = n_kept = n_missing = n_review = 0
+        for r in store.results():
+            i = idx.get(int(r["point_id"]))
+            if i is None:
+                n_missing += 1
+                continue
+            if r["status"] in ("disagree", "unsure", "none"):
+                n_review += 1
+                continue
+            if r["label"] is None or r["label"] not in valid:
+                continue
+            if pd.notna(gdf.at[i, "reference_class"]):
+                n_kept += 1
+                continue
+            gdf.at[i, "reference_class"] = r["label"]
+            gdf.at[i, "source"] = "field_labelling"
+            n_set += 1
+        name = store.meta().get("name")
+        print(f"Field Labelling: {n_set} label(s) from '{name}' copied to the Accuracy tab"
+              + (f"; {n_review} need your decision." if n_review else "."))
+        self.refresh_accuracy_ui()
+        return n_set, n_kept, n_missing, n_review
+
+    def _fieldlabel_sets_for(self, point_ids):
+        """ The task sets (id -> store) whose points are among these accuracy points. """
+        try:
+            self.fieldlabel_registry.set_workspace(self.workspace_dir)
+            return fl.sets_using_points(self.fieldlabel_registry, point_ids)
+        except Exception as e:
+            print(f"Field Labelling: could not read the task sets ({e}).")
+            return {}
 
     # --- WebODM (Import > Orthomosaic from Drone Photos) ---
     def _ensure_odm_window(self):
@@ -4082,6 +4149,12 @@ class ObiaApp(QMainWindow):
             "CSV to assess their map against the same points; the class names must match.")
         self.acc_export_points_btn.clicked.connect(self.export_accuracy_points)
         col2_layout.addWidget(self.acc_export_points_btn)
+        self.acc_fieldlabel_btn = QPushButton("Field Labelling…")
+        self.acc_fieldlabel_btn.setToolTip(
+            "Let helpers label these points blind from their phones or laptops over this PC's network or "
+            "hotspot, then pull their labels back here.")
+        self.acc_fieldlabel_btn.clicked.connect(self.open_fieldlabel_window)
+        col2_layout.addWidget(self.acc_fieldlabel_btn)
 
         self.acc_gen_group = QGroupBox("Random Point Generation")
         gen_layout = QVBoxLayout()
@@ -4932,6 +5005,23 @@ class ObiaApp(QMainWindow):
             if reply != QMessageBox.Yes:
                 return
 
+        # Single use: points labelled through a Field Labelling set that already scored an
+        # earlier map would give a second, optimistic score (training was guided by them).
+        labelled_ids = [int(p) for p in gdf.loc[gdf['reference_class'].notna(), 'point_id']]
+        fl_sets = self._fieldlabel_sets_for(labelled_ids)
+        used = [st.meta() for st in fl_sets.values() if st.meta().get("status") == "used"]
+        if used:
+            names = ", ".join(f"'{m.get('name')}' ({m.get('used_note')})" for m in used)
+            reply = QMessageBox.warning(
+                self, "Run Accuracy Assessment",
+                f"Some of these points come from a set that was already used for an assessment: {names}.\n\n"
+                "An accuracy point set is good for one assessment only. Retraining since then was guided by "
+                "those points, so a second score on them is not independent. Draw a fresh set of points for "
+                "this map instead.\n\nRun anyway?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if reply != QMessageBox.Yes:
+                return
+
         try:
             print("Running accuracy assessment against the final classified map...")
             QApplication.processEvents()
@@ -4960,6 +5050,10 @@ class ObiaApp(QMainWindow):
         else:
             print(f"Warning: could not write {png_path}")
         it = self._record_iteration(result, image)
+        for st in fl_sets.values():
+            if st.meta().get("status") != "used":
+                st.set_meta(status="used", used_note=f"iteration {it['n']}, {it['time']}")
+                print(f" -> Field Labelling set '{st.meta().get('name')}' is now locked (used for iteration {it['n']}).")
         self.show_accuracy_matrix_dialog(image, f"Saved to: {png_path}", f"Iteration {it['n']}")
 
     def show_accuracy_matrix_dialog(self, image, note, title_suffix=None):

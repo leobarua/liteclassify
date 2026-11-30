@@ -316,7 +316,7 @@ class ObiaEngine:
         # or expert-generated). Columns:
         # point_id (stable int, used by the UI for hit-testing/list rows), geometry
         # (Point, ortho's CRS), reference_class (human/CSV-asserted true class, None
-        # until labeled), source ('field_csv' or 'expert_visual'), predicted_class
+        # until labeled), source ('field_csv', 'expert_visual' or 'field_labelling'), predicted_class
         # (filled in by run_accuracy_assessment). Stored in real-world CRS coordinates,
         # not pixel/segment indices, so unlike training samples these survive a
         # resample or DSM reload untouched -- only regenerating/reimporting changes them.
@@ -2637,7 +2637,9 @@ class ObiaEngine:
             f.write(
                 "Note,\"'field_csv' points are field-verified ground truth. 'expert_visual' points are "
                 "high-confidence reference data from independent visual interpretation of the aerial "
-                "orthomosaic, not field-verified ground truth.\"\n"
+                "orthomosaic, not field-verified ground truth. 'field_labelling' points were labelled "
+                "blind by helpers through Field Labelling, also by visual interpretation of the "
+                "orthomosaic.\"\n"
             )
             if strat is not None:
                 ci = lambda se: "N/A" if se is None else f"{1.96 * se:.4f}"

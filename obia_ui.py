@@ -848,6 +848,9 @@ def render_confusion_matrix_image(result, class_colors, scale=2):
     if 'expert_visual' in sources:
         note += (" 'expert_visual' points come from independent visual interpretation of the "
                  "orthomosaic, not field verification.")
+    if 'field_labelling' in sources:
+        note += (" 'field_labelling' points were labelled blind by helpers (Field Labelling), also "
+                 "from the orthomosaic.")
     if strat is not None:
         note += (" Stratified random sample (strata = map classes): cells are point counts; user's, "
                  "producer's and overall accuracy are area-weighted estimates with 95% confidence "
