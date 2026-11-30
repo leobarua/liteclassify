@@ -974,7 +974,7 @@ class ObiaApp(QMainWindow):
 
         brightness_layout, self.brightness_slider, self.brightness_spinbox = create_slider_spinbox(-100, 100, 0, 2, 0.01)
         color_layout.addRow("Brightness:", brightness_layout)
-        contrast_layout, self.contrast_slider, self.contrast_spinbox = create_slider_spinbox(0, 200, 100, 2, 0.01)
+        contrast_layout, self.contrast_slider, self.contrast_spinbox = create_slider_spinbox(0, 400, 100, 2, 0.01)
         color_layout.addRow("Contrast:", contrast_layout)
         hue_layout, self.hue_slider, self.hue_spinbox = create_slider_spinbox(-180, 180, 0, 1, 0.1)
         color_layout.addRow("Hue:", hue_layout)
@@ -1503,11 +1503,26 @@ class ObiaApp(QMainWindow):
 
     def auto_correct_colors(self):
         if self.engine.original_ortho_data is None: return
+        """ A 2-98% percentile stretch, expressed as Brightness and Contrast so the sliders
+        show what was applied and the user can fine-tune from there. The stretch
+        out = (x - p2) / (p98 - p2) equals the slider model ((x + b) - 0.5) * c + 0.5
+        with c = 1 / (p98 - p2) and b = 0.5 - p2 - 0.5 / c (values on a 0-1 scale). """
         print("Applying auto-correction...")
-        p2, p98 = np.percentile(self.engine.original_ortho_data, (2, 98))
-        self.engine.ortho_data = exposure.rescale_intensity(self.engine.original_ortho_data, in_range=(p2, p98))
+        d = self.engine.original_ortho_data
+        p2, p98 = (float(v) / 255.0 for v in np.percentile(d, (2, 98)))   # same scale as apply_color_correction
         self.reset_sliders()
-        self.update_display_from_data()
+        if p98 - p2 > 1e-6:
+            c = 1.0 / (p98 - p2)
+            b = 0.5 - p2 - 0.5 / c
+            cs, bs = self.contrast_spinbox, self.brightness_spinbox
+            c_set = min(max(c, cs.minimum()), cs.maximum())
+            b_set = min(max(b, bs.minimum()), bs.maximum())
+            cs.setValue(c_set)
+            bs.setValue(b_set)
+            if abs(c_set - c) > 0.01 or abs(b_set - b) > 0.01:
+                print(f" -> The full stretch needs contrast {c:.2f} and brightness {b:+.2f}; "
+                      f"set to the slider limits instead.")
+        self.apply_color_correction()
 
     def reset_colors(self):
         if self.engine.original_ortho_data is None: return
