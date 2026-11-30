@@ -313,6 +313,160 @@ def area_chart(rows):
 # ----------------------------------------------------------------------------------
 # Collecting the facts from the app
 # ----------------------------------------------------------------------------------
+# ----------------------------------------------------------------------------------
+# Feature gallery: what the Random Forest sees, per segment, on one window of the map
+# ----------------------------------------------------------------------------------
+# Sequential ramp (one hue, light = low, dark = high), blue slot of the chart palette.
+RAMP = [(0.0, "#f1f6fd"), (0.35, "#9cc4f2"), (0.7, "#257de0"), (1.0, "#0c2c55")]
+GALLERY_HANDCRAFTED = [
+    ("exg_mean", "Greenness (ExG)", "colour: how green the segment is"),
+    ("brightness_mean", "Brightness", "colour: mean intensity, picks out shadow"),
+    ("entropy", "Texture entropy", "texture: how varied the pixels are"),
+    ("homogeneity", "Texture homogeneity", "texture: how smooth the surface is"),
+    ("circularity", "Circularity", "shape: compact vs elongated"),
+    ("dsm_rel_neighbors", "Height vs neighbours", "height: above or below adjacent segments"),
+]
+GALLERY_TILE_PX = 640
+GALLERY_SEGMENTS = 260          # about this many segments in the window
+
+
+def _ramp_lut():
+    stops = [(t, QColor(c)) for t, c in RAMP]
+    lut = np.zeros((256, 3), np.uint8)
+    for i in range(256):
+        t = i / 255
+        for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+            if t <= t1:
+                f = (t - t0) / (t1 - t0)
+                lut[i] = [round(a + (b - a) * f) for a, b in
+                          ((c0.red(), c1.red()), (c0.green(), c1.green()), (c0.blue(), c1.blue()))]
+                break
+    return lut
+
+
+def _gallery_window(seg, valid, n_seg):
+    """ A square window near the middle of the valid area holding about GALLERY_SEGMENTS
+    segments, and the stride that brings it down to GALLERY_TILE_PX. """
+    h, w = seg.shape
+    valid_px = int(valid.sum()) if valid is not None else h * w
+    side = int(math.sqrt(GALLERY_SEGMENTS * valid_px / max(1, n_seg)))
+    side = max(32, min(side, h, w))
+    if valid is not None and valid.any():
+        rows, cols = np.nonzero(valid[::max(1, h // 400), ::max(1, w // 400)])
+        cy, cx = int(np.median(rows) * max(1, h // 400)), int(np.median(cols) * max(1, w // 400))
+    else:
+        cy, cx = h // 2, w // 2
+    r0 = min(max(0, cy - side // 2), h - side)
+    c0 = min(max(0, cx - side // 2), w - side)
+    stride = max(1, int(math.ceil(side / GALLERY_TILE_PX)))
+    return (slice(r0, r0 + side, stride), slice(c0, c0 + side, stride)), side
+
+
+def _qimage_rgb(rgb):
+    rgb = np.ascontiguousarray(rgb)
+    return QImage(rgb.data, rgb.shape[1], rgb.shape[0], rgb.strides[0], QImage.Format_RGB888).copy()
+
+
+def _value_tile(seg_win, lut_values, mask):
+    """ Each segment filled with its value, 2-98 % stretched over the segments shown. """
+    ids = np.unique(seg_win[mask])
+    vals = lut_values[ids]
+    vals = vals[np.isfinite(vals)]
+    if len(vals) < 2:
+        return None
+    lo, hi = np.percentile(vals, (2, 98))
+    if hi - lo <= 1e-12:
+        return None
+    v = lut_values[seg_win]
+    idx = np.clip((v - lo) / (hi - lo) * 255, 0, 255)
+    idx = np.where(np.isfinite(idx), idx, 0).astype(np.uint8)
+    rgb = _ramp_lut()[idx]
+    rgb[~mask] = 255
+    return _qimage_rgb(rgb)
+
+
+def _pca3(X, max_fit=20000):
+    """ First three principal components of X (n x d), fitted on up to max_fit rows. """
+    X = X.astype(np.float32)
+    mu = X.mean(axis=0)
+    fit = X if len(X) <= max_fit else X[np.random.default_rng(0).choice(len(X), max_fit, replace=False)]
+    _, _, vt = np.linalg.svd(fit - mu, full_matrices=False)
+    return (X - mu) @ vt[:3].T
+
+
+def feature_gallery(engine, deep, backbone_name):
+    """ Tiles for the report: the image, the segments, a few hand-crafted features and the
+    deep appearance features (PC1-3 as red, green, blue) on one window of the map.
+    Returns (tiles, window_m) where tiles = [{img, title, desc, kind}]. """
+    seg = getattr(engine, "segmented_image", None)
+    fdf = getattr(engine, "features_df", None)
+    if seg is None or fdf is None or len(fdf) == 0 or engine.ortho_data is None:
+        return [], None
+    valid = engine.valid_mask
+    win, side = _gallery_window(seg, valid, len(fdf))
+    seg_win = seg[win]
+    mask = (seg_win > 0) if valid is None else (valid[win] & (seg_win > 0))
+    n = int(seg.max()) + 1
+    tiles = []
+
+    rgb = np.transpose(engine.ortho_data[:, win[0], win[1]], (1, 2, 0)).copy()
+    if rgb.dtype != np.uint8:
+        rgb = (rgb / max(1, rgb.max()) * 255).astype(np.uint8)
+    rgb[~mask] = 255
+    tiles.append({"img": _qimage_rgb(rgb), "title": "Orthomosaic", "desc": "the window shown in every tile",
+                  "kind": "image"})
+    edge = np.zeros(seg_win.shape, bool)
+    edge[:, 1:] |= seg_win[:, 1:] != seg_win[:, :-1]
+    edge[1:, :] |= seg_win[1:, :] != seg_win[:-1, :]
+    seg_rgb = rgb.copy()
+    seg_rgb[edge] = (255, 214, 0)
+    tiles.append({"img": _qimage_rgb(seg_rgb), "title": "Segments",
+                  "desc": f"{len(np.unique(seg_win[mask])):,} SLIC segments; each is one sample", "kind": "image"})
+
+    for col, title, desc in GALLERY_HANDCRAFTED:
+        if col not in fdf.columns:
+            continue
+        lut = np.full(n, np.nan, np.float64)
+        ids = fdf.index.values.astype(np.int64)
+        ok = (ids >= 0) & (ids < n)
+        lut[ids[ok]] = fdf[col].values[ok].astype(np.float64)
+        img = _value_tile(seg_win, lut, mask)
+        if img is not None:
+            tiles.append({"img": img, "title": title, "desc": desc, "kind": "handcrafted"})
+
+    if deep and deep.get("feats"):
+        ids = np.asarray(deep["ids"]).astype(np.int64)
+        ok = (ids >= 0) & (ids < n)
+        for k in sorted(deep["feats"]):
+            try:
+                Z = _pca3(np.asarray(deep["feats"][k]))
+            except Exception:
+                continue
+            rgb_d = np.zeros(seg_win.shape + (3,), np.uint8)
+            shown = np.unique(seg_win[mask])
+            for j in range(3):
+                lut = np.full(n, np.nan)
+                lut[ids[ok]] = Z[ok, j]
+                v = lut[shown]
+                v = v[np.isfinite(v)]
+                if len(v) < 2:
+                    continue
+                lo, hi = np.percentile(v, (2, 98))
+                ch = np.clip((lut[seg_win] - lo) / max(hi - lo, 1e-9) * 255, 0, 255)
+                rgb_d[..., j] = np.where(np.isfinite(ch), ch, 0).astype(np.uint8)
+            rgb_d[~mask] = 255
+            size = f"{float(k):g} m" if not isinstance(k, str) else k
+            tiles.append({"img": _qimage_rgb(rgb_d), "title": f"{backbone_name}, {size} patch",
+                          "desc": f"{np.asarray(deep['feats'][k]).shape[1]} numbers per segment; PC1-3 as red, "
+                                  "green, blue. Similar colour = similar appearance", "kind": "deep"})
+    m_per_px = None
+    tr = (engine.ortho_meta or {}).get("transform")
+    if tr is not None:
+        m_per_px = abs(tr.a) * (111320.0 if getattr(engine, "native_crs_is_geographic", False) else 1.0)
+    return tiles, (side * m_per_px if m_per_px else None)
+
+
+
 def _system_info():
     info = {"Operating system": f"{platform.system()} {platform.release()} ({platform.machine()})",
             "Python": platform.python_version()}
@@ -457,9 +611,27 @@ def collect(app):
     feats = list(e.features_df.columns) if e.features_df is not None else []
     use_deep = bool(getattr(app, "use_deep_check", None) and app.use_deep_check.isChecked())
     deep = getattr(app, "deep", None)
-    backbone = (deep or {}).get("backbone") if isinstance(deep, dict) else None
-    data["features"] = {"count": len([f for f in feats if not str(f).startswith("deep_")]),
-                        "deep": use_deep, "backbone": backbone, "names": feats}
+    deep = deep if isinstance(deep, dict) else None
+    backbone = None
+    if deep is not None:
+        try:
+            import obia_discover as od
+            backbone = od.backbone_short(deep.get("backbone"))
+        except Exception:
+            backbone = str(deep.get("backbone") or "DINOv2")
+    used = list(getattr(app, "classifier_features", None) or [])
+    hand = [f for f in (used or feats) if not str(f).startswith("deep_")]
+    n_deep = (len([f for f in used if str(f).startswith("deep_")]) if used
+              else (len(deep["feats"]) * 10 if (deep and use_deep) else 0))
+    data["features"] = {"count": len(hand) if (used or feats) else 0, "deep": use_deep and n_deep > 0, "backbone": backbone,
+                        "names": used or feats, "n_deep": n_deep, "deep_computed": deep is not None,
+                        "deep_dims": ({f"{float(k):g} m": int(np.asarray(v).shape[1]) for k, v in deep["feats"].items()}
+                                      if deep else {})}
+    try:
+        data["gallery"], data["gallery_m"] = feature_gallery(e, deep, backbone or "DINOv2")
+    except Exception as ex:
+        print(f"Report: feature gallery skipped ({ex}).")
+        data["gallery"], data["gallery_m"] = [], None
 
     # classes, training samples and mapped areas
     classes = list(app.classes.keys())
@@ -648,6 +820,8 @@ p { margin: 4px 0 8px 0; line-height: 140%; }
 .cap { font-size: 9.5pt; color: #333333; text-align: center; margin: 4px 0 14px 0; }
 .fig { line-height: 100%; margin: 6px 0 0 0; }
 .muted { color: #666666; }
+.small { font-size: 8pt; color: #555555; }
+table.gal td { line-height: 100%; }
 table.kv td { padding: 2px 18px 2px 0; }
 table.kv td.k { color: #333333; }
 table.grid { border-collapse: collapse; }
@@ -750,6 +924,48 @@ def build_html(data):
     names = [n for n in f["names"] if not str(n).startswith("deep_")]
     if names:
         d.add(f'<p class="muted">{_esc(", ".join(map(str, names)))}</p>')
+
+    # --- feature gallery ---
+    tiles = data.get("gallery") or []
+    if tiles:
+        d.page("What the Classifier Sees")
+        f = data["features"]
+        total = f["count"] + (f.get("n_deep") or 0)
+        txt = (f"Every segment reaches the Random Forest as a row of {total} numbers: {f['count']} hand-crafted "
+               "measures of colour, texture, shape" + (" and height" if data["input"].get("DSM") else ""))
+        if f.get("deep"):
+            dims = sorted(set(f["deep_dims"].values()))
+            scales = " and ".join(f"a {k}" for k in f["deep_dims"])
+            txt += (f", plus {f['n_deep']} deep appearance features from {_esc(f['backbone'])}. "
+                    f"{_esc(f['backbone'])} is a vision model trained on millions of images without labels. "
+                    f"For each segment it looks at the image around it, in {scales} patch, and describes its "
+                    f"appearance with {'/'.join(map(str, dims))} numbers per patch. The first 10 principal "
+                    f"components of each patch size go into the classifier, next to the hand-crafted measures.")
+        elif f.get("deep_computed"):
+            txt += (f". Deep appearance features from {_esc(f['backbone'])} were computed for Discover Classes "
+                    "and are shown below, but this classifier was trained without them.")
+        else:
+            txt += (". Deep appearance features (DINOv2, or a DINOv3 model you supply) are optional and were not "
+                    "used in this run; tick Appearance in Discover Classes to add them.")
+        d.add(f"<p>{txt}</p>")
+        win = data.get("gallery_m")
+        d.add('<p class="muted">Each tile shows the same window of the map'
+              + (f" ({win:,.0f} × {win:,.0f} m)" if win else "")
+              + ". Single-colour tiles run from light (low) to dark (high), stretched over the segments shown. "
+                "Deep-feature tiles show the first three principal components as red, green and blue.</p>")
+        cells = []
+        for t in tiles:
+            key = f"img{len(d.images)}"
+            d.images[key] = t["img"]
+            wpt = 128 * PX
+            hpt = wpt * t["img"].height() / max(1, t["img"].width())
+            cells.append(f'<td align="center" valign="top" width="33%"><img src="{key}" width="{int(wpt)}" '
+                         f'height="{int(hpt)}"><br><b>{_esc(t["title"])}</b><br>'
+                         f'<span class="small">{_esc(t["desc"])}</span></td>')
+        rows = ["<tr>" + "".join(cells[i:i + 3]) + "</tr>" for i in range(0, len(cells), 3)]
+        d.add('<table width="100%" cellspacing="0" cellpadding="5" class="gal">' + "".join(rows) + "</table>")
+        d.fig += 1
+        d.add(f'<p class="cap">Fig. {d.fig}. Features of one window of the map, per segment.</p>')
 
     # --- classes and classification ---
     d.page("Classification")

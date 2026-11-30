@@ -90,3 +90,25 @@ def test_matrix_from_points():
                         "predicted_class": ["tree", "road", "road", "tree"]})
     m = R._matrix_from_points(pts, ["tree", "grass", "road"])
     assert m.loc["road", "tree"] == 1 and m.loc["tree", "tree"] == 1 and int(m.values.sum()) == 3
+
+
+def test_feature_gallery_tiles():
+    from types import SimpleNamespace
+    from rasterio.transform import from_origin
+    h = w = 120
+    rr, cc = np.mgrid[0:h, 0:w]
+    seg = (rr // 10) * 12 + (cc // 10) + 1
+    ids = np.arange(1, seg.max() + 1)
+    rng = np.random.default_rng(0)
+    fdf = pd.DataFrame({"exg_mean": rng.random(len(ids)), "entropy": rng.random(len(ids)),
+                        "brightness_mean": rng.random(len(ids))}, index=ids)
+    eng = SimpleNamespace(segmented_image=seg, features_df=fdf, valid_mask=np.ones((h, w), bool),
+                          ortho_data=rng.integers(0, 255, (3, h, w), dtype=np.uint8),
+                          ortho_meta={"transform": from_origin(0, 0, 0.1, 0.1)})
+    deep = {"ids": ids, "feats": {5.0: rng.normal(size=(len(ids), 384)).astype(np.float16),
+                                  10.0: rng.normal(size=(len(ids), 384)).astype(np.float16)}}
+    tiles, win_m = R.feature_gallery(eng, deep, "DINOv2")
+    kinds = [t["kind"] for t in tiles]
+    assert kinds.count("image") == 2 and kinds.count("handcrafted") == 3 and kinds.count("deep") == 2
+    assert all(not t["img"].isNull() for t in tiles) and win_m > 0
+    assert R.feature_gallery(eng, None, "DINOv2")[0][-1]["kind"] == "handcrafted"
