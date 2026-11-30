@@ -332,3 +332,17 @@ def test_roster_keeps_old_pins_and_removes_everywhere(tmp_path, ortho):
     reg.rename_helper("Checker 1", "Ana")
     assert reg.roster.aliases() == ["Ana"] and "Ana" in [h["alias"] for h in B.helpers()]
     reg.close()
+
+
+def test_window_buttons_have_handlers():
+    """ Every self.<method> the Field Labeling window connects to a signal exists. """
+    import ast
+    import re as _re
+    src = open(os.path.join(os.path.dirname(fl.__file__), "obia_fieldlabel_window.py"), encoding="utf-8").read()
+    tree = ast.parse(src)
+    for cls in [n for n in tree.body if isinstance(n, ast.ClassDef)]:
+        defined = {f.name for f in cls.body if isinstance(f, ast.FunctionDef)}
+        body = ast.get_source_segment(src, cls)
+        used = set(_re.findall(r"connect\(self\.(\w+)\)", body))
+        inherited = {"accept", "reject", "close", "hide", "show"}   # QDialog slots
+        assert used - inherited <= defined, (cls.name, used - inherited - defined)

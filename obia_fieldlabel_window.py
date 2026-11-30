@@ -493,7 +493,6 @@ class FieldLabelWindow(QDialog):
             if p["alias"] == keep:
                 self.helpers_table.selectRow(r)
 
-    # --- task sets ---
     def new_set(self):
         m = self.main
         sample = m.engine.accuracy_sample()
@@ -514,12 +513,11 @@ class FieldLabelWindow(QDialog):
         if not m.classes:
             QMessageBox.information(self, "Field Labeling", "Define the classes first.")
             return
-        self.registry.set_workspace(m.workspace_dir)
-        roster = self.registry.roster
-        known = roster.aliases() if roster is not None else []
         n_un = int(gdf["reference_class"].isna().sum())
+        n_sets = len(self.registry.ids())
+        roster = self.registry.roster
         dlg = NewSetDialog(self, len(gdf), n_un, f"{sample['name']} labeling", sample["name"],
-                           helpers=known or None)
+                           helpers=roster.aliases() if roster is not None else None)
         if dlg.exec() != QDialog.Accepted:
             return
         sub = gdf if dlg.points_combo.currentData() == "all" else gdf[gdf["reference_class"].isna()]
@@ -538,14 +536,16 @@ class FieldLabelWindow(QDialog):
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
         m._ensure_workspace_dir()
-        helpers = dlg.helpers()
-        if roster is not None:
-            for a in helpers:          # new names join the workspace's helper list
-                roster.ensure(a)
+        self.registry.set_workspace(m.workspace_dir)
+        for a in dlg.helpers():
+            try:
+                self.registry.roster.ensure(a)
+            except fl.LabellingError:
+                pass
         points = [(int(r.point_id), float(r.geometry.x), float(r.geometry.y)) for r in sub.itertuples()]
         classes = [(n, d["color"].name()) for n, d in m.classes.items()]
         kwargs = dict(workspace_dir=m.workspace_dir, name=dlg.name_edit.text().strip(), points=points,
-                      classes=classes, ortho_path=m.engine.ortho_path, helpers=helpers,
+                      classes=classes, ortho_path=m.engine.ortho_path, helpers=dlg.helpers(),
                       patch_m=dlg.patch_spin.value(), context_factor=dlg.context_spin.value(),
                       overlap_frac=dlg.overlap_spin.value() / 100.0,
                       sample_id=sample["id"], sample_name=sample["name"])
