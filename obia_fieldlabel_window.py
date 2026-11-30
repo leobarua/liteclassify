@@ -257,7 +257,7 @@ class FieldLabelWindow(QDialog):
         self.sets_table.itemSelectionChanged.connect(self._on_set_selected)
         sl.addWidget(self.sets_table)
         row = QHBoxLayout()
-        self.new_btn = QPushButton("New Set from Accuracy Points…")
+        self.new_btn = QPushButton("New Set from Validation Set…")
         self.new_btn.clicked.connect(self.new_set)
         self.pull_btn = QPushButton("Pull Labels into Accuracy Tab")
         self.pull_btn.setToolTip("Copy agreed labels to the matching points on the Accuracy tab. Points "

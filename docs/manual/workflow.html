@@ -81,11 +81,14 @@
     <li><a href="#assess"><span class="n">11</span>Assess accuracy</a>
       <ol>
         <li><a href="#acc-source">Choose a source</a></li>
-        <li><a href="#acc-design">Choose a design</a></li>
+        <li><a href="#acc-design">Generate a validation set</a></li>
         <li><a href="#acc-label">Label the points</a></li>
+        <li><a href="#fieldlabel">Field Labeling</a></li>
         <li><a href="#acc-run">Run the assessment</a></li>
         <li><a href="#acc-read">Read the result</a></li>
+        <li><a href="#acc-train">Use a set as training</a></li>
         <li><a href="#iterations">Iterations</a></li>
+        <li><a href="#report">Export a report</a></li>
       </ol>
     </li>
   </ol>
@@ -409,33 +412,50 @@
   <li><strong>No Ground Truth Available (Generate Expert Points)</strong>: Lite Classify places random points for you to label from the image.</li>
 </ul>
 <p>A ground-truth CSV needs an x column, a y column and a class column, with coordinates in the orthomosaic's own coordinate system. Header names are matched loosely (x/lon/easting, y/lat/northing, class/reference_class/label). A CSV written by <span class="ui">Export Points</span> in another Lite Classify workspace imports directly.</p>
-<p>When a CSV class name doesn't match Tab 3, the import dialog lets you send its points to an existing class (close spellings are suggested), to a new class, or leave them out, and it lists workspace classes the CSV has no points for. With <a href="#extent">Process This Extent Only</a> on, it also offers <span class="ui">Only import points inside the processed extent</span> (ticked by default).</p>
+<p>When a CSV class name doesn't match Tab 3, the import dialog lets you send its points to an existing class (close spellings are suggested), to a new class, or leave them out, and it lists workspace classes the CSV has no points for. With <a href="#extent">Process This Extent Only</a> on, it also offers <span class="ui">Only import points inside the processed extent</span> (ticked by default). An imported CSV becomes a validation set of its own.</p>
 
-<h3 id="acc-design">11.2 Choose a design and generate points</h3>
+<h3 id="acc-design">11.2 Generate a validation set</h3>
+<p>Reference points come in <strong>validation sets</strong>, listed under <span class="ui">Validation Sets</span> on the left. Every <span class="ui">Generate New Set</span> and every CSV import makes a new set, and earlier sets stay as they are, so you can draw several sets now and keep them for later rounds. The set selected in the list is the one the tab shows, labels, exports, sends to Field Labeling and assesses.</p>
 <ol class="steps">
   <li>Under <span class="ui">Random Point Generation</span>, pick a <span class="ui">Design</span>: <em>Simple random</em>, or <em>Stratified by map class</em> (<a href="concepts.html#accuracy">Part B, 5.11</a>).</li>
-  <li>For stratified, set <span class="ui">Min per Class</span> (default 50). Each class gets the larger of that minimum and its area share of <span class="ui">Points to Add</span>. The strata are the classes of the current map, so classify first.</li>
-  <li>Click <span class="ui">Generate</span>. Points never fall on training objects. A stratified sample records each point's stratum and a seed, so it can be reproduced; there can be one stratified sample per map.</li>
+  <li>For stratified, set <span class="ui">Min per Class</span> (default 50). Each class gets the larger of that minimum and its area share of <span class="ui">Points</span>. The strata are the classes of the current map, so classify first.</li>
+  <li>Click <span class="ui">Generate New Set</span>. Points never fall on training objects, nor on an object that already holds a point of another set, so no object is judged twice. A stratified set keeps its own strata, weights and seed, so it can be reproduced, and sets drawn on different maps never mix.</li>
 </ol>
+<p>The table shows each set's points, how many are labeled, and its status: <em>open</em>, <em>scored</em> (with the iteration that scored it) or <em>training</em> (used as training samples). <span class="ui">Rename…</span> names a set; <span class="ui">Delete…</span> removes it with its points, even after it was scored (the iterations keep their results).</p>
 <p class="small">The example drew a stratified sample of 50 per class on its nine-class map at the time, with no sieve: <span data-d="final.n"></span> points, seed <span data-d="strata.seed"></span>. 229 of the 450 randomly drawn points were moved a median of 1.7 m by the interpreter, without reference to the classified map, to a spot with a clearer view of the land cover. The samples were then refined, and the estimates keep the original strata as their weights.</p>
 
 <h3 id="acc-label">11.3 Label the points</h3>
 <ol class="steps">
-  <li>Double-click a point in the list, or press <kbd>.</kbd> and <kbd>,</kbd>, to fly to it. The viewer shows the raw image only.</li>
+  <li>The list and the map show the points of the selected validation set. Double-click a point in the list, or press <kbd>.</kbd> and <kbd>,</kbd>, to fly to it. The viewer shows the raw image only.</li>
   <li>Decide what is under the point. Right-click it and choose a class, or tick several points and use <span class="ui">Assign checked to</span>. <span class="ui">Unassign Checked</span> clears their class; <span class="ui">Delete Checked</span> removes them.</li>
-  <li>Use <span class="ui">Save Points</span> as you go; a long labeling session is real work. <span class="ui">Export Points…</span> writes the labeled points to a CSV (point_id, x, y, class, crs) that another Lite Classify user can import as ground truth.</li>
+  <li>Use <span class="ui">Save Points</span> as you go; a long labeling session is real work. <span class="ui">Export Points…</span> writes the selected set's labeled points to a CSV (point_id, x, y, class, crs) that another Lite Classify user can import as ground truth.</li>
 </ol>
 <div class="note"><p><strong>Label what is under the point, not what is nearby.</strong> If the point sits on a roof edge under an overhanging crown, label what covers that spot from above. If you truly cannot tell, delete the point rather than guess. Ideally, someone other than the person who picked the training samples does the labeling.</p></div>
 
-<h3 id="acc-run">11.4 Run the assessment</h3>
-<p>Click <span class="ui">Run Accuracy Assessment</span>. Unlabeled points are left out (the warning says how many). Lite Classify reads each point's class from the current map with the sieve applied, the same map Export writes. The results window opens beside the main window, so you can keep working while it is open. It writes to the workspace folder:</p>
+<h3 id="fieldlabel">11.4 Label with helpers: Field Labeling</h3>
+<p>Labeling hundreds of points is the slow part of an assessment. <span class="ui">Field Labeling…</span> (on Tab 4, or <span class="ui">Tools › Field Labeling</span>) shares the work: helpers label the points of a validation set from their own phones, tablets or laptops, at the same time. Lite Classify runs a small web server on this PC, so <strong>no internet connection and no app install are needed</strong>. Helpers join the PC's Wi-Fi network, the PC's own mobile hotspot, or a phone hotspot both are on, and open a page in their browser.</p>
+<ol class="steps">
+  <li><strong>Add helpers.</strong> Under <span class="ui">Helpers</span>, click <span class="ui">Add Helper…</span> for each person (or keep the default Checker 1, 2, 3). The helper list is shared by every set in the workspace. Each helper chooses a 4-digit PIN the first time they sign in.</li>
+  <li><strong>Make a task set.</strong> Select a validation set on Tab 4, then click <span class="ui">New Set from Validation Set…</span>. Choose its unlabeled or all points, the patch size helpers judge (10 m by default) and how far the zoomed-out view reaches. <span class="ui">Shared points</span> (10% by default) go to every helper, to measure how often they agree. Lite Classify cuts an image patch for each point; nothing of the map is shown, so the set is blind.</li>
+  <li><strong>Start the server.</strong> Click <span class="ui">Start Server</span>, pick the network helpers are on under <span class="ui">Address</span> (192.168.137.1 is this PC's own Windows hotspot), and show them the QR code, or send the link.</li>
+  <li><strong>Helpers label.</strong> On the page, a helper picks their name, enters their PIN and chooses a set. A short tour explains the controls the first time. They tap the class under the crosshair, or <span class="ui">Unsure</span>, or <span class="ui">Mixed / none</span>; <span class="ui">Back</span> and the thumbnails fix a mistake. Each tag is saved on the PC the moment it is sent, and points are handed out from a shared pool, so nobody labels the same point twice (except the shared ones). A helper can pause, close the page and continue later on any device with the same name and PIN.</li>
+  <li><strong>Watch the work.</strong> The table shows each set's progress, how many points every helper agrees on and how many need your decision. Per helper it shows points tagged, the median time per tag, the share of tags under one second and the agreement with the others; very fast tagging is flagged in red.</li>
+  <li><strong>Pull the labels.</strong> Click <span class="ui">Pull Labels into Accuracy Tab</span>. Points every helper agrees on get that class in their validation set. Points helpers disagreed on, or marked Unsure or Mixed / none, stay unlabeled for you to decide on Tab 4. Pull as often as you like; labels you set yourself are never overwritten.</li>
+</ol>
+<p>Several task sets can be open at once; the server offers every open set, and <span class="ui">Close Set</span> takes one off the helpers' list until you reopen it. A helper who forgot their PIN gets a new one with <span class="ui">Set PIN…</span> (or leave it empty to let them choose again); their tags are kept. <span class="ui">Discard Tags…</span> deletes one helper's tags, for example after guessing, and <span class="ui">Remove Helper…</span> removes a helper together with every point they tagged; those points go back to the pool. Once its validation set is scored or used as training, a task set is <em>used</em>: it is grayed out and cannot be pulled again, because its labels are already in.</p>
+<div class="note"><p><strong>If phones cannot connect,</strong> check that they are on the same network as this PC, that Windows sees that network as <em>Private</em>, and that Lite Classify is allowed through Windows Firewall on private networks (Windows asks the first time the server starts). A link from an earlier session stops working when the server restarts; scan the new QR code.</p></div>
+
+<h3 id="acc-run">11.5 Run the assessment</h3>
+<p>Select the validation set to score and click <span class="ui">Run Accuracy Assessment</span>. Only that set's points are used, with its own strata for the area-weighted estimates; sets are never pooled, because sets drawn on different maps have different strata. Unlabeled points are left out (the warning says how many). Lite Classify reads each point's class from the current map with the sieve applied, the same map Export writes.</p>
+<p>A set gives an independent score once. If the set already scored an earlier iteration, or was used as training, Lite Classify warns first; you can run anyway, and the iteration is marked <em>not independent</em>. For the accuracy you report, score a fresh set that never fed training.</p>
+<p>The results window opens beside the main window, so you can keep working while it is open. It writes to the workspace folder:</p>
 <ul>
   <li><code>accuracy_report.csv</code>: the error matrix with totals, user's and producer's accuracy, overall accuracy, sample size and a source note; for a stratified sample, also the area-weighted estimates, estimated class areas and 95% confidence intervals.</li>
   <li><code>accuracy_matrix.png</code>: the matrix as a figure.</li>
   <li><code>accuracy_points.gpkg</code>: every point with its reference class, map class, source and stratum, ready for GIS.</li>
 </ul>
 
-<h3 id="acc-read">11.5 Read the result</h3>
+<h3 id="acc-read">11.6 Read the result</h3>
 <div class="demo">
   <p class="tagline">The worked example's own assessment</p>
   <p>The matrix below is the example's <code>accuracy_report.csv</code>: <span data-d="final.n"></span> stratified points labeled by photo-interpretation of the orthomosaic with the classification hidden. Cells are point counts. The user's and producer's accuracies in the margins, and the overall accuracy, are the area-weighted estimates with their 95% confidence intervals. Photo-interpreted points are reference data, not field-checked ground truth.</p>
@@ -474,13 +494,20 @@
 </div>
 <p><strong>Next retraining target:</strong> the row with the most off-diagonal points. In the example that is Mud, where 8 of 34 points are open water, closely followed by Bare, whose 8 misses are spread across several classes.</p>
 
-<h3 id="iterations">11.6 Iterations: keep and roll back rounds</h3>
-<p>Every <span class="ui">Run Accuracy Assessment</span> adds a row to the <span class="ui">Iterations</span> list: its number, overall accuracy, and how many samples and points it used. Each row keeps everything that run was based on: the training samples, class names, Discover group names, accuracy points and the classified map.</p>
+<h3 id="acc-train">11.7 Use a set as training</h3>
+<p>Once a set is scored, its labels can feed the next round. Select it and click <span class="ui">Use as Training…</span>: the segment under each labeled point joins that point's class as a training sample (a segment that was a sample of another class moves). Only agreed labels are in a set, so points helpers disagreed on never enter. Retrain, classify, then generate a <strong>fresh</strong> set to score the new map: the promoted set is no longer independent.</p>
+<p>This is the loop the tab is built for: classify, draw a set, label it, score the map on it, optionally use it as training, retrain, and draw the next set.</p>
+
+<h3 id="iterations">11.8 Iterations: keep and roll back rounds</h3>
+<p>Every <span class="ui">Run Accuracy Assessment</span> adds a row to the <span class="ui">Iterations</span> list: its number, overall accuracy, and how many samples and points it used. Each row keeps what that run was based on: the training samples, class names, Discover group names, the classified map, and the validation set it scored, with a note when the score was not independent.</p>
 <ul>
   <li><span class="ui">Results</span> (or double-click) shows that run's matrix again.</li>
-  <li><span class="ui">Restore</span> returns the session to that iteration, undoing later changes that made things worse. Tick <em>First keep the current state in the list as a checkpoint</em> to be able to come back.</li>
+  <li><span class="ui">Restore</span> returns the training samples, class names, group names and map to that iteration, undoing later changes that made things worse. Validation sets are history and stay as they are. Tick <em>First keep the current state in the list as a checkpoint</em> to be able to come back.</li>
   <li><span class="ui">Delete</span> removes a row. Iterations are saved with the workspace and cleared when you segment again.</li>
 </ul>
+
+<h3 id="report">11.9 Export a report</h3>
+<p><span class="ui">File › Export Report (PDF)…</span> writes a processing report in one document: the input imagery, segmentation and classifier settings, the features the classifier sees (including the DINOv2 appearance components), the classes and training samples, the map and its class areas, the validation sets, the accuracy of the latest iteration with its error matrix and confidence intervals, and how accuracy changed across iterations, with a short written summary.</p>
 
 <nav class="pager" aria-label="Previous and next part">
   <a href="concepts.html"><span class="k">← Part B</span><b>How Lite Classify works</b></a>

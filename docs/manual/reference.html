@@ -76,10 +76,11 @@
     ├── class_separability.png      <span class="c">last separability check</span>
     ├── CAFS_classified.tif         <span class="c">exported map</span>
     ├── CAFS_classified.qml         <span class="c">QGIS style for the exported map</span>
-    ├── accuracy_points.gpkg        <span class="c">reference points and their labels</span>
+    ├── accuracy_points.gpkg        <span class="c">reference points, their labels and validation sets</span>
     ├── accuracy_report.csv         <span class="c">error matrix, accuracies, area estimates</span>
     ├── accuracy_matrix.png         <span class="c">the matrix as a figure</span>
-    └── <span class="d">iterations/</span>                 <span class="c">one snapshot per assessment run</span></div>
+    ├── <span class="d">iterations/</span>                 <span class="c">one snapshot per assessment run</span>
+    └── <span class="d">labelling/</span>                  <span class="c">Field Labeling task sets: tags, helpers, image patches</span></div>
 
 <div class="table-wrap"><table>
   <thead><tr><th>File</th><th>Written by</th><th>Format</th><th>Open with</th></tr></thead>
@@ -93,9 +94,11 @@
     <tr><td><code>classified_map.npy</code></td><td>Save Workspace</td><td>NumPy array, class index per pixel</td><td>Lite Classify; Python</td></tr>
     <tr><td><code>*_classified.tif</code></td><td>Export Final Classified TIF</td><td>GeoTIFF, 1 band, uint8, color table; 0 = no data, 1… = classes in list order</td><td>QGIS, ArcGIS</td></tr>
     <tr><td><code>*_classified.qml</code></td><td>Export Final Classified TIF</td><td>QGIS layer style: class names and colors</td><td>QGIS (loads automatically beside the .tif)</td></tr>
-    <tr><td><code>accuracy_points.gpkg</code></td><td>Save Points, Save Workspace, Run Accuracy Assessment</td><td>GeoPackage points: <code>point_id</code>, <code>reference_class</code>, <code>predicted_class</code>, <code>source</code>, <code>stratum</code></td><td>QGIS, ArcGIS</td></tr>
+    <tr><td><code>accuracy_points.gpkg</code></td><td>Save Points, Save Workspace, Run Accuracy Assessment</td><td>GeoPackage points: <code>point_id</code>, <code>reference_class</code>, <code>predicted_class</code>, <code>source</code>, <code>stratum</code>, <code>sample_id</code> (the validation set; names, designs and strata are in <code>session.json</code>)</td><td>QGIS, ArcGIS</td></tr>
     <tr><td><code>accuracy_report.csv</code></td><td>Run Accuracy Assessment</td><td>CSV: matrix, accuracies, sample size, source note; area-weighted estimates and class areas for stratified samples</td><td>Excel</td></tr>
     <tr><td><code>iterations/</code></td><td>Run Accuracy Assessment</td><td><code>iterations.json</code> plus one set of files per run</td><td>Lite Classify</td></tr>
+    <tr><td><code>labelling/&lt;set&gt;/</code></td><td>Field Labeling</td><td><code>set.sqlite</code> (every tag and setting of a set; SQLite) and <code>patches/</code> (JPEG image patches); <code>labelling/helpers.sqlite</code> holds the helper list and PINs (hashed) for every set</td><td>Lite Classify; DB Browser for SQLite</td></tr>
+    <tr><td>Report PDF</td><td>File › Export Report (PDF)</td><td>PDF: inputs, parameters, map, accuracy and its progression</td><td>Any PDF reader</td></tr>
   </tbody>
 </table></div>
 <p class="small">Appearance features and groups carry a fingerprint of the segmentation that produced them; Lite Classify never applies them to a different segmentation.</p>
@@ -126,7 +129,7 @@
     <tr><td>Opacity (blend)</td><td>3</td><td class="mono">0–100%</td><td class="mono">100%</td><td colspan="2">Display only.</td></tr>
     <tr><td>MMU (px / m²)</td><td>3</td><td class="mono">0–2,000 px</td><td class="mono">0</td><td>The map is too speckled for its use</td><td>Small real features disappear</td></tr>
     <tr><td>Min per Class</td><td>4</td><td class="mono">1–1,000</td><td class="mono">50</td><td>Per-class intervals are too wide</td><td>Labeling time is short</td></tr>
-    <tr><td>Points to Add</td><td>4</td><td class="mono">1–20,000</td><td class="mono">200</td><td>Overall interval too wide; rare classes under ~30 points</td><td>—</td></tr>
+    <tr><td>Points (per new set)</td><td>4</td><td class="mono">1–20,000</td><td class="mono">200</td><td>Overall interval too wide; rare classes under ~30 points</td><td>—</td></tr>
   </tbody>
 </table></div>
 <h3>Fixed settings</h3>
@@ -159,7 +162,9 @@
     <tr><td><code>Classification Error: Train the classifier model first.</code></td><td>Classify before Train, or after a new segmentation</td><td>Click <span class="ui">Train Classifier</span> first.</td></tr>
     <tr><td>Training samples vanished</td><td>A resample or new segmentation cleared them</td><td>Expected. Resample and segment first, then label. Save the workspace before experimenting.</td></tr>
     <tr><td>Separability shows 2.00 for every pair</td><td>Many features, few samples: the distance saturates</td><td>Read the closest-pair order and the per-feature plot; add samples (<a href="concepts.html#separability">Part B, 5.7</a>).</td></tr>
-    <tr><td><code>A stratified sample already exists…</code></td><td>One stratified sample per map</td><td>Label and use the existing one, or delete its points before drawing anew.</td></tr>
+    <tr><td>Phones cannot open the Field Labeling page</td><td>Not on the same network, the network is set to Public, or Windows Firewall blocks Lite Classify</td><td>Join the PC's Wi-Fi or hotspot, set the network to Private, and allow Lite Classify on private networks (<a href="workflow.html#fieldlabel">Part C, 11.4</a>).</td></tr>
+    <tr><td><code>This link is out of date. Scan the QR code on the host PC again.</code></td><td>The server was restarted, which changes the link</td><td>Scan the new QR code or send the new link.</td></tr>
+    <tr><td><span class="ui">Pull Labels</span> is grayed out</td><td>The task set's validation set was scored or used as training</td><td>Expected: its labels are already in. Generate a fresh set for the next round.</td></tr>
     <tr><td>CSV import stops listing class names</td><td>Class names in the CSV don't match Tab 3 exactly</td><td>Fix spelling and capitalization, or rename the class.</td></tr>
     <tr><td><code>… points are still unassigned — they'll be excluded from this run</code></td><td>Some reference points have no label</td><td>Label them, delete the ones you cannot judge, or accept the smaller sample.</td></tr>
     <tr><td>Exported GeoTIFF disagrees with the app's map</td><td>The map was retrained after the last export</td><td>Export again.</td></tr>
