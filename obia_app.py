@@ -584,6 +584,10 @@ class ObiaApp(QMainWindow):
         for a in (self.act_new, self.act_load_workspace, self.act_save_workspace, self.act_save_workspace_as):
             file_menu.addAction(a)
         file_menu.insertSeparator(self.act_save_workspace)
+        file_menu.addSeparator()
+        self.act_export_report = file_menu.addAction("Export &Report (PDF)…", self.export_report)
+        self.act_export_report.setStatusTip("Write a processing report: inputs, parameters, map, accuracy and "
+                                            "its progression across iterations")
 
         import_menu = mb.addMenu("&Import")
         self.act_import_webodm = import_menu.addAction("Orthomosaic from Drone &Photos (WebODM)…",
@@ -5068,6 +5072,30 @@ class ObiaApp(QMainWindow):
         wherever that file happens to now live. """
         if self.workspace_dir:
             os.makedirs(self.workspace_dir, exist_ok=True)
+
+    def export_report(self):
+        """ File > Export Report (PDF): inputs, parameters and results in one document. """
+        if self.engine.ortho_data is None:
+            QMessageBox.information(self, "Export Report", "Load an orthomosaic first.")
+            return
+        import traceback
+        import obia_report
+        base = os.path.splitext(os.path.basename(self.engine.ortho_path or "lite_classify"))[0]
+        start = os.path.join(self.workspace_dir or "", f"{base}_report.pdf")
+        path, _ = QFileDialog.getSaveFileName(self, "Export Report", start, "PDF Files (*.pdf)")
+        if not path:
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            obia_report.write_pdf(obia_report.collect(self), path)
+        except Exception as e:
+            QApplication.restoreOverrideCursor()
+            traceback.print_exc()
+            QMessageBox.critical(self, "Export Report", f"Could not write the report:\n{e}")
+            return
+        QApplication.restoreOverrideCursor()
+        print(f"Report written to {path}")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def export_accuracy_points(self):
         gdf = self._acc_points()
