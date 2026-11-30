@@ -2,7 +2,8 @@
 PC to phones and laptops on the same network (LAN, the PC's hotspot or a phone's hotspot).
 
 Every request needs the session's join key (in the link and QR code the window shows), and
-every labelling request needs a helper's sign-in token for that set. Nothing but the
+every labelling request needs a helper's sign-in token. Helpers are kept per workspace
+(one name and PIN for every set), so one sign-in works across sets. Nothing but the
 labelling page, its patch images and the API is served.
 """
 import os
@@ -38,8 +39,19 @@ def create_app(registry, join_key):
     def body():
         return request.get_json(silent=True) or {}
 
-    def helper(store):
-        return store.helper_for_token(request.headers.get("X-Token") or request.args.get("t"))
+    def token():
+        return request.headers.get("X-Token") or request.args.get("t")
+
+    def helper_in(set_id):
+        """ (store, this set's helper_id) for the signed-in helper. """
+        store, hid, _ = registry.helper_in(set_id, token())
+        return store, hid
+
+    def roster():
+        r = registry.roster
+        if r is None:
+            raise LabellingError("No workspace is open on the host PC.", 404)
+        return r
 
     def item_payload(store, hid, item_id):
         if item_id is None:
@@ -69,23 +81,44 @@ def create_app(registry, join_key):
 
     @app.get("/api/sets")
     def sets():
+        """ The open sets, the workspace's helper names, and (when signed in) how many
+        points the helper has tagged in each set. """
         need_key()
+        alias = None
+        if token():
+            try:
+                alias = roster().alias_for_token(token())
+            except LabellingError:
+                alias = None
         out = []
         for sid in registry.ids():
-            s = registry.get(sid).summary()
+            st = registry.get(sid)
+            s = st.summary()
             if s["status"] == "open":
-                s["helpers"] = [h["alias"] for h in registry.get(sid).helpers()]
+                if alias is not None:
+                    hid = st.helper_id_for(alias)
+                    s["mine"] = 0 if hid is None else st.progress(hid).get("mine", 0)
                 out.append(s)
-        return jsonify(sets=out)
+        r = registry.roster
+        return jsonify(sets=out, helpers=r.aliases() if r is not None else [], alias=alias)
+
+    @app.post("/api/login")
+    def login_all():
+        need_key()
+        b = body()
+        alias = str(b.get("alias", ""))
+        return jsonify(token=roster().login(alias, b.get("pin")), alias=alias)
 
     @app.post("/api/<set_id>/login")
     def login(set_id):
+        """ Sign in and open one set in a single call. The token works in every set. """
         need_key()
         store = registry.get(set_id)
         store._check_writable()
         b = body()
-        token, hid = store.login(str(b.get("alias", "")), b.get("pin"))
-        return jsonify(token=token, **session_info(store, hid))
+        alias = str(b.get("alias", ""))
+        tok = roster().login(alias, b.get("pin"))
+        return jsonify(token=tok, **session_info(store, store.ensure_helper(alias)))
 
     def session_info(store, hid):
         m = store.meta()
@@ -100,22 +133,19 @@ def create_app(registry, join_key):
     @app.get("/api/<set_id>/me")
     def me(set_id):
         need_key()
-        store = registry.get(set_id)
-        hid = helper(store)
+        store, hid = helper_in(set_id)
         return jsonify(**session_info(store, hid))
 
     @app.get("/api/<set_id>/next")
     def next_item(set_id):
         need_key()
-        store = registry.get(set_id)
-        hid = helper(store)
+        store, hid = helper_in(set_id)
         return jsonify(state(store, hid, store.next_item(hid)))
 
     @app.post("/api/<set_id>/tag")
     def tag(set_id):
         need_key()
-        store = registry.get(set_id)
-        hid = helper(store)
+        store, hid = helper_in(set_id)
         b = body()
         try:
             item_id = int(b.get("item_id"))
@@ -127,8 +157,7 @@ def create_app(registry, join_key):
     @app.get("/api/<set_id>/history")
     def history(set_id):
         need_key()
-        store = registry.get(set_id)
-        hid = helper(store)
+        store, hid = helper_in(set_id)
         items = store.history(hid, limit=min(200, int(request.args.get("limit", 50))))
         for it in items:
             it["patch"] = f"img/{it['item_id']}/p"
@@ -138,8 +167,7 @@ def create_app(registry, join_key):
     @app.get("/api/<set_id>/img/<int:item_id>/<kind>")
     def image(set_id, item_id, kind):
         need_key()
-        store = registry.get(set_id)
-        helper(store)
+        store, _ = helper_in(set_id)
         if kind not in ("p", "c"):
             abort(404)
         path = store.patch_path(item_id, kind)

@@ -229,6 +229,24 @@ class LabelStore:
         with self._lock, self._db:
             self._add_helper(alias)
 
+    def ensure_helper(self, alias):
+        """ This set's helper_id for a workspace helper, adding them on first use. """
+        with self._lock, self._db:
+            row = self._db.execute("SELECT helper_id FROM helpers WHERE alias=?", (alias,)).fetchone()
+            if row is not None:
+                return row[0]
+            cur = self._db.execute("INSERT INTO helpers (alias, created) VALUES (?, ?)", (alias, time.time()))
+            return cur.lastrowid
+
+    def helper_id_for(self, alias):
+        with self._lock:
+            row = self._db.execute("SELECT helper_id FROM helpers WHERE alias=?", (alias,)).fetchone()
+            return None if row is None else row[0]
+
+    def touch_helper(self, helper_id):
+        with self._lock, self._db:
+            self._db.execute("UPDATE helpers SET last_seen=? WHERE helper_id=?", (time.time(), helper_id))
+
     def rename_helper(self, helper_id, alias):
         with self._lock, self._db:
             try:
@@ -504,13 +522,164 @@ class LabelStore:
         return sorted((n for n, _ in self.classes()), key=key)
 
 
+ROSTER_NAME = "helpers.sqlite"
+_ROSTER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS helpers (
+    helper_id INTEGER PRIMARY KEY, alias TEXT NOT NULL UNIQUE, pin_hash TEXT, pin_salt TEXT,
+    created REAL, last_seen REAL);
+CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, helper_id INTEGER, created REAL);
+CREATE TABLE IF NOT EXISTS removed (alias TEXT PRIMARY KEY, ts REAL);
+"""
+
+
+class Roster:
+    """ The workspace's helpers: one name and PIN per helper for every task set, so a
+    helper signs in once and moves between sets. Tags stay in each set's own database,
+    under that set's helper_id for the same alias. """
+
+    def __init__(self, path):
+        self.path = path
+        self._lock = threading.RLock()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self._db = sqlite3.connect(path, check_same_thread=False, timeout=30)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA synchronous=FULL")
+        self._db.executescript(_ROSTER_SCHEMA)
+        with self._db:
+            if self._db.execute("SELECT 1 FROM meta WHERE key='salt'").fetchone() is None:
+                self._db.execute("INSERT INTO meta VALUES ('salt', ?)", (secrets.token_hex(8),))
+        self._salt = self._db.execute("SELECT value FROM meta WHERE key='salt'").fetchone()[0]
+
+    def close(self):
+        with self._lock:
+            self._db.close()
+
+    def helpers(self):
+        with self._lock:
+            return [dict(r) for r in self._db.execute(
+                "SELECT helper_id, alias, pin_hash IS NOT NULL AS has_pin, last_seen FROM helpers "
+                "ORDER BY helper_id")]
+
+    def aliases(self):
+        return [h["alias"] for h in self.helpers()]
+
+    def add(self, alias):
+        alias = (alias or "").strip()
+        if not alias:
+            raise LabellingError("A helper needs a name.")
+        with self._lock, self._db:
+            try:
+                self._db.execute("INSERT INTO helpers (alias, created) VALUES (?, ?)", (alias, time.time()))
+            except sqlite3.IntegrityError:
+                raise LabellingError(f"'{alias}' is already a helper.")
+            self._db.execute("DELETE FROM removed WHERE alias=?", (alias,))
+        return alias
+
+    def ensure(self, alias):
+        if alias and alias not in self.aliases():
+            self.add(alias)
+
+    def rename(self, alias, new_alias):
+        new_alias = (new_alias or "").strip()
+        if not new_alias:
+            raise LabellingError("A helper needs a name.")
+        with self._lock, self._db:
+            try:
+                self._db.execute("UPDATE helpers SET alias=? WHERE alias=?", (new_alias, alias))
+            except sqlite3.IntegrityError:
+                raise LabellingError(f"'{new_alias}' is already a helper.")
+            self._db.execute("INSERT OR REPLACE INTO removed VALUES (?, ?)", (alias, time.time()))
+            self._db.execute("DELETE FROM removed WHERE alias=?", (new_alias,))
+
+    def remove(self, alias):
+        with self._lock, self._db:
+            row = self._db.execute("SELECT helper_id FROM helpers WHERE alias=?", (alias,)).fetchone()
+            if row is not None:
+                self._db.execute("DELETE FROM tokens WHERE helper_id=?", (row[0],))
+                self._db.execute("DELETE FROM helpers WHERE helper_id=?", (row[0],))
+            self._db.execute("INSERT OR REPLACE INTO removed VALUES (?, ?)", (alias, time.time()))
+
+    def reset_pin(self, alias):
+        with self._lock, self._db:
+            self._db.execute("UPDATE helpers SET pin_hash=NULL, pin_salt=NULL WHERE alias=?", (alias,))
+            self._db.execute("DELETE FROM tokens WHERE helper_id IN (SELECT helper_id FROM helpers WHERE alias=?)",
+                             (alias,))
+
+    def set_pin(self, alias, pin):
+        pin = str(pin or "").strip()
+        if not re.fullmatch(r"\d{4,8}", pin):
+            raise LabellingError("The PIN must be 4 to 8 digits.")
+        with self._lock, self._db:
+            self._db.execute("UPDATE helpers SET pin_hash=?, pin_salt=? WHERE alias=?",
+                             (_hash_pin(pin, self._salt), self._salt, alias))
+            self._db.execute("DELETE FROM tokens WHERE helper_id IN (SELECT helper_id FROM helpers WHERE alias=?)",
+                             (alias,))
+
+    def login(self, alias, pin):
+        """ First sign-in with a name sets its PIN; later ones must match. Returns a token
+        that works in every set of the workspace. """
+        pin = str(pin or "").strip()
+        if not re.fullmatch(r"\d{4,8}", pin):
+            raise LabellingError("The PIN must be 4 to 8 digits.")
+        with self._lock, self._db:
+            row = self._db.execute("SELECT helper_id, pin_hash, pin_salt FROM helpers WHERE alias=?",
+                                   (alias,)).fetchone()
+            if row is None:
+                raise LabellingError("That name is not on the helper list.", 403)
+            if row["pin_hash"] is None:
+                self._db.execute("UPDATE helpers SET pin_hash=?, pin_salt=? WHERE helper_id=?",
+                                 (_hash_pin(pin, self._salt), self._salt, row["helper_id"]))
+            elif row["pin_hash"] != _hash_pin(pin, row["pin_salt"] or self._salt):
+                raise LabellingError("Wrong PIN. Ask the host to reset it if you forgot it.", 403)
+            token = secrets.token_hex(16)
+            self._db.execute("INSERT INTO tokens VALUES (?, ?, ?)", (token, row["helper_id"], time.time()))
+            return token
+
+    def alias_for_token(self, token):
+        with self._lock:
+            row = self._db.execute("SELECT h.helper_id, h.alias FROM tokens t JOIN helpers h "
+                                   "ON h.helper_id = t.helper_id WHERE t.token=?", (token or "",)).fetchone()
+            if row is None:
+                raise LabellingError("Please sign in again.", 401)
+            with self._db:
+                self._db.execute("UPDATE helpers SET last_seen=? WHERE helper_id=?", (time.time(), row[0]))
+            return row[1]
+
+    def import_from_store(self, store):
+        """ Brings a set's own helpers onto the roster (sets made before the roster
+        existed), keeping their PINs. Names the host removed or renamed are skipped. """
+        salt = store.meta().get("set_id", "")
+        with store._lock:
+            rows = [dict(r) for r in store._db.execute("SELECT alias, pin_hash, created FROM helpers")]
+        with self._lock, self._db:
+            for r in rows:
+                if self._db.execute("SELECT 1 FROM helpers WHERE alias=?", (r["alias"],)).fetchone():
+                    continue
+                if self._db.execute("SELECT 1 FROM removed WHERE alias=?", (r["alias"],)).fetchone():
+                    continue
+                self._db.execute("INSERT INTO helpers (alias, pin_hash, pin_salt, created) VALUES (?, ?, ?, ?)",
+                                 (r["alias"], r["pin_hash"], salt if r["pin_hash"] else None,
+                                  r["created"] or time.time()))
+
+
 class SetRegistry:
     """ Opens each task set's store once and hands it to the server and the window. """
 
     def __init__(self, workspace_dir=None):
         self._lock = threading.Lock()
         self._stores = {}
+        self._roster = None
         self.workspace_dir = workspace_dir
+
+    @property
+    def roster(self):
+        """ The workspace's helper list (None without a workspace). """
+        with self._lock:
+            if self._roster is None and self.workspace_dir:
+                self._roster = Roster(os.path.join(labelling_root(self.workspace_dir), ROSTER_NAME))
+            return self._roster
 
     def set_workspace(self, workspace_dir):
         with self._lock:
@@ -518,6 +687,9 @@ class SetRegistry:
                 for s in self._stores.values():
                     s.close()
                 self._stores = {}
+                if self._roster is not None:
+                    self._roster.close()
+                    self._roster = None
                 self.workspace_dir = workspace_dir
 
     def ids(self):
@@ -531,8 +703,54 @@ class SetRegistry:
                 path = os.path.join(labelling_root(self.workspace_dir), set_id, DB_NAME)
                 if not os.path.exists(path):
                     raise LabellingError("No such set.", 404)
-                self._stores[set_id] = LabelStore(path)
-            return self._stores[set_id]
+                self._stores[set_id] = store = LabelStore(path)
+                new = True
+            else:
+                new = False
+            store = self._stores[set_id]
+        if new and self.roster is not None:
+            self.roster.import_from_store(store)
+        return store
+
+    def helper_in(self, set_id, token):
+        """ (store, set helper_id, alias) for a roster token in one set. """
+        store = self.get(set_id)
+        if self.roster is None:
+            raise LabellingError("Please sign in again.", 401)
+        alias = self.roster.alias_for_token(token)
+        hid = store.ensure_helper(alias)
+        store.touch_helper(hid)
+        return store, hid, alias
+
+    def remove_helper(self, alias):
+        """ Takes a helper off the roster and deletes their tags in every set that is still
+        open or closed; sets already used for an assessment keep theirs (they are locked).
+        Returns (sets changed, tags deleted, locked sets kept). """
+        changed = deleted = kept = 0
+        for sid in self.ids():
+            st = self.get(sid)
+            hid = st.helper_id_for(alias)
+            if hid is None:
+                continue
+            if st.meta().get("status") == "used":
+                kept += 1
+                continue
+            n = next((h["tagged"] for h in st.helper_stats() if h["helper_id"] == hid), 0)
+            st.delete_helper(hid)
+            changed += 1
+            deleted += n
+        if self.roster is not None:
+            self.roster.remove(alias)
+        return changed, deleted, kept
+
+    def rename_helper(self, alias, new_alias):
+        if self.roster is not None:
+            self.roster.rename(alias, new_alias)
+        for sid in self.ids():
+            st = self.get(sid)
+            hid = st.helper_id_for(alias)
+            if hid is not None:
+                st.rename_helper(hid, new_alias.strip())
 
     def forget(self, set_id):
         with self._lock:

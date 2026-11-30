@@ -15,12 +15,7 @@
     <div class="join-card">
       <div class="brand"><span class="logo" aria-hidden="true"></span><span>Lite Classify</span></div>
       <h1>Field Labelling</h1>
-      <p class="muted" id="join-lead">Choose a set, then your name.</p>
-
-      <div id="step-set" class="step">
-        <h2>Set</h2>
-        <div id="set-list" class="choice-list"></div>
-      </div>
+      <p class="muted" id="join-lead">Choose your name, then a set to label.</p>
 
       <div id="step-name" class="step" hidden>
         <h2>Your name</h2>
@@ -29,11 +24,18 @@
 
       <form id="step-pin" class="step" hidden autocomplete="off">
         <h2 id="pin-title">PIN</h2>
-        <p class="muted small" id="pin-hint">First time? Choose any 4 digits and remember them. You need them to continue later, on any device.</p>
+        <p class="muted small" id="pin-hint">First time? Choose any 4 digits and remember them. The same name and PIN work for every set, on any device.</p>
         <input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="4 digits" aria-label="PIN">
-        <button type="submit" class="primary wide" id="pin-go">Start labelling</button>
+        <button type="submit" class="primary wide" id="pin-go">Sign in</button>
         <button type="button" class="link" id="pin-back">Choose another name</button>
       </form>
+
+      <div id="step-set" class="step" hidden>
+        <h2>Set</h2>
+        <p class="muted small" id="who-line"></p>
+        <div id="set-list" class="choice-list"></div>
+        <button type="button" class="link" id="not-me">Not you? Sign out</button>
+      </div>
       <p class="error" id="join-error" role="alert"></p>
     </div>
   </section>
@@ -96,9 +98,10 @@
   <section id="pause" class="screen center" hidden>
     <div class="join-card">
       <h1 id="pause-title">Paused</h1>
-      <p id="pause-text">Your tags are saved on the host PC. You can close this page and continue later with the same name and PIN.</p>
+      <p id="pause-text">Your tags are saved on the host PC. You can close this page and continue later, on any set, with the same name and PIN.</p>
       <div class="big-count"><b id="pause-mine">0</b><span class="muted">tagged by you</span></div>
       <button class="primary wide" id="resume-btn">Continue</button>
+      <button class="secondary wide" id="switch-btn">Choose another set</button>
       <button class="link" id="signout-btn">Sign out</button>
     </div>
   </section>

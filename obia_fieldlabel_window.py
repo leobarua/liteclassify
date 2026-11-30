@@ -99,7 +99,7 @@ class PatchWorker(QObject):
 
 
 class NewSetDialog(QDialog):
-    def __init__(self, parent, n_all, n_unlabelled, default_name, sample_name=""):
+    def __init__(self, parent, n_all, n_unlabelled, default_name, sample_name="", helpers=None):
         super().__init__(parent)
         self.setWindowTitle("New Field Labelling Set")
         form = QFormLayout(self)
@@ -128,10 +128,11 @@ class NewSetDialog(QDialog):
         self.context_spin.setSuffix(" × patch")
         self.context_spin.setToolTip("How far the zoomed-out context view reaches")
         form.addRow("Context view:", self.context_spin)
-        self.helpers_edit = QPlainTextEdit("\n".join(f"Checker {i}" for i in range(1, 4)))
+        self.helpers_edit = QPlainTextEdit("\n".join(helpers or [f"Checker {i}" for i in range(1, 4)]))
         self.helpers_edit.setFixedHeight(96)
-        self.helpers_edit.setToolTip("One helper per line. Helpers pick their name on their phone and "
-                                     "choose a PIN the first time.")
+        self.helpers_edit.setToolTip("One helper per line. Helpers are shared by every set in this workspace: "
+                                     "new names are added to the list, and a helper signs in once with one "
+                                     "PIN for all sets.")
         form.addRow("Helpers:", self.helpers_edit)
         self.overlap_spin = QSpinBox()
         self.overlap_spin.setRange(0, 100)
@@ -274,7 +275,7 @@ class FieldLabelWindow(QDialog):
         root.addWidget(sets_box, 1)
 
         # --- helpers ---
-        hb = QGroupBox("Helpers in This Set")
+        hb = QGroupBox("Helpers (shared by every set; numbers are for the selected set)")
         hl = QVBoxLayout(hb)
         self.helpers_table = QTableWidget(0, 7)
         self.helpers_table.setHorizontalHeaderLabels(
@@ -303,11 +304,12 @@ class FieldLabelWindow(QDialog):
         b.clicked.connect(self.set_pin)
         row.addWidget(b)
         b = QPushButton("Discard Tags…")
-        b.setToolTip("Delete every tag of this helper, for example after guessing; their points go back to the pool")
+        b.setToolTip("Delete every tag of this helper in the selected set, for example after guessing; "
+                     "their points go back to the pool")
         b.clicked.connect(self.discard_tags)
         row.addWidget(b)
         b = QPushButton("Remove Helper…")
-        b.setToolTip("Remove this helper from the set, with every tag they made")
+        b.setToolTip("Remove this helper from the workspace, with their tags in every set not yet used")
         b.clicked.connect(self.remove_helper)
         row.addWidget(b)
         row.addStretch()
@@ -447,248 +449,150 @@ class FieldLabelWindow(QDialog):
         sid, st = self._selected_set()
         for b in (self.pull_btn, self.close_btn, self.folder_btn):
             b.setEnabled(st is not None)
-        if st is None:
-            self.helpers_table.setRowCount(0)
-            return
-        status = st.meta().get("status")
-        self.close_btn.setText("Reopen Set" if status == "closed" else "Close Set")
-        self.close_btn.setEnabled(status != "used")
-        self.pull_btn.setEnabled(status != "used")
-        _, keep_hid, _ = self._selected_helper()
-        stats = st.helper_stats()
-        self.helpers_table.setRowCount(len(stats))
+        if st is not None:
+            status = st.meta().get("status")
+            self.close_btn.setText("Reopen Set" if status == "closed" else "Close Set")
+            self.close_btn.setEnabled(status != "used")
+            self.pull_btn.setEnabled(status != "used")
+        keep = self._selected_alias()
+        roster = self.registry.roster
+        people = roster.helpers() if roster is not None else []
+        stats = {h["alias"]: h for h in st.helper_stats()} if st is not None else {}
+        self.helpers_table.setRowCount(len(people))
         now = time.time()
-        for r, h in enumerate(stats):
+        for r, p in enumerate(people):
+            h = stats.get(p["alias"])
+            seen = max(p["last_seen"] or 0, (h or {}).get("last_seen") or 0)
             ago = "never"
-            if h["last_seen"]:
-                d = now - h["last_seen"]
+            if seen:
+                d = now - seen
                 ago = "online" if d < 30 else (f"{int(d // 60)} min ago" if d < 3600 else
-                                               time.strftime("%d %b %H:%M", time.localtime(h["last_seen"])))
-            vals = [h["alias"], h["tagged"],
-                    "" if h["median_s"] is None else f"{h['median_s']:.1f}",
-                    "" if h["fast_share"] is None else f"{100 * h['fast_share']:.0f}%",
-                    "" if h["agreement"] is None else f"{100 * h['agreement']:.0f}% of {h['compared']}",
-                    ago, "yes" if h["has_pin"] else "no"]
+                                               time.strftime("%d %b %H:%M", time.localtime(seen)))
+            if h is None:
+                vals = [p["alias"], 0, "", "", "", ago, "yes" if p["has_pin"] else "no"]
+            else:
+                vals = [p["alias"], h["tagged"],
+                        "" if h["median_s"] is None else f"{h['median_s']:.1f}",
+                        "" if h["fast_share"] is None else f"{100 * h['fast_share']:.0f}%",
+                        "" if h["agreement"] is None else f"{100 * h['agreement']:.0f}% of {h['compared']}",
+                        ago, "yes" if p["has_pin"] else "no"]
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(str(v))
                 if c == 0:
-                    it.setData(Qt.UserRole, h["helper_id"])
+                    it.setData(Qt.UserRole, p["alias"])
                 elif c < 5:
                     it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.helpers_table.setItem(r, c, it)
-            suspicious = ((h["median_s"] is not None and h["tagged"] >= 20 and h["median_s"] < 1.5)
-                          or (h["fast_share"] is not None and h["tagged"] >= 20 and h["fast_share"] > 0.3))
+            suspicious = h is not None and (
+                (h["median_s"] is not None and h["tagged"] >= 20 and h["median_s"] < 1.5)
+                or (h["fast_share"] is not None and h["tagged"] >= 20 and h["fast_share"] > 0.3))
             if suspicious:
                 for c in (2, 3):
                     self.helpers_table.item(r, c).setForeground(QColor("#c0392b"))
                 self.helpers_table.item(r, 0).setToolTip("Very fast tagging: check this helper's work")
-            if h["helper_id"] == keep_hid:
+            if p["alias"] == keep:
                 self.helpers_table.selectRow(r)
 
-    def new_set(self):
-        m = self.main
-        sample = m.engine.accuracy_sample()
-        gdf = m._acc_points()
-        if not m.workspace_dir or m.engine.ortho_path is None:
-            QMessageBox.information(self, "Field Labelling", "Load an orthomosaic first.")
-            return
-        if sample is None or gdf is None or len(gdf) == 0:
-            QMessageBox.information(self, "Field Labelling",
-                                    "Generate a validation set on the Accuracy tab first, and select it. "
-                                    "A labelling set is made from the selected validation set.")
-            return
-        if sample.get("scored_in") or sample.get("promoted"):
-            QMessageBox.information(self, "Field Labelling",
-                                    f"{sample['name']} was already scored or used as training, so its labels "
-                                    "are already in. Generate a fresh validation set to label.")
-            return
-        if not m.classes:
-            QMessageBox.information(self, "Field Labelling", "Define the classes first.")
-            return
-        n_un = int(gdf["reference_class"].isna().sum())
-        n_sets = len(self.registry.ids())
-        dlg = NewSetDialog(self, len(gdf), n_un, f"{sample['name']} labelling", sample["name"])
-        if dlg.exec() != QDialog.Accepted:
-            return
-        sub = gdf if dlg.points_combo.currentData() == "all" else gdf[gdf["reference_class"].isna()]
-        if len(sub) == 0:
-            QMessageBox.information(self, "Field Labelling", "There are no points to put in the set.")
-            return
-        in_use = set()
-        for sid in self.registry.ids():
-            st = self.registry.get(sid)
-            if st.meta().get("status") != "used":
-                in_use |= set(st.point_ids())
-        clash = in_use & set(int(p) for p in sub["point_id"])
-        if clash and QMessageBox.question(
-                self, "Field Labelling",
-                f"{len(clash)} of these points are already in another open set. Put them in this set too?",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-            return
-        m._ensure_workspace_dir()
-        points = [(int(r.point_id), float(r.geometry.x), float(r.geometry.y)) for r in sub.itertuples()]
-        classes = [(n, d["color"].name()) for n, d in m.classes.items()]
-        kwargs = dict(workspace_dir=m.workspace_dir, name=dlg.name_edit.text().strip(), points=points,
-                      classes=classes, ortho_path=m.engine.ortho_path, helpers=dlg.helpers(),
-                      patch_m=dlg.patch_spin.value(), context_factor=dlg.context_spin.value(),
-                      overlap_frac=dlg.overlap_spin.value() / 100.0,
-                      sample_id=sample["id"], sample_name=sample["name"])
-        prog = QProgressDialog("Cutting image patches…", "Cancel", 0, len(points), self)
-        prog.setWindowTitle("New Field Labelling Set")
-        prog.setWindowModality(Qt.WindowModal)
-        prog.setMinimumDuration(0)
-        self._prog, self._new_name, self._new_n = prog, kwargs["name"], len(points)
-        self._worker = PatchWorker(kwargs)
-        self._thread = QThread(self)
-        self._worker.moveToThread(self._thread)
-        self._thread.started.connect(self._worker.run)
-        # Bound methods of this window, so Qt delivers them on the UI thread.
-        self._worker.progress.connect(self._on_patch_progress)
-        self._worker.finished.connect(self._on_set_created)
-        self._worker.failed.connect(self._on_set_failed)
-        prog.canceled.connect(self._cancel_new_set)
-        self._thread.start()
-
-    def _on_patch_progress(self, i, n):
-        if self._prog is not None:
-            self._prog.setValue(i)
-
-    def _cancel_new_set(self):
-        if self._worker is not None:
-            self._worker.cancel = True
-
-    def _end_new_set(self):
-        if self._prog is not None:
-            self._prog.close()
-            self._prog = None
-        self._thread.quit()
-        self._thread.wait(5000)
-
-    def _on_set_created(self, folder):
-        self._end_new_set()
-        print(f"Field Labelling: set '{self._new_name}' created with {self._new_n} points ({folder}).")
-        self.refresh()
-        self.sets_table.selectRow(self.sets_table.rowCount() - 1)
-
-    def _on_set_failed(self, msg):
-        self._end_new_set()
-        if msg:
-            QMessageBox.critical(self, "New Set", f"Could not create the set:\n{msg}")
-
-    def pull_labels(self):
-        sid, st = self._selected_set()
-        if st is None or st.meta().get("status") == "used":
-            return
-        n_set, n_kept, n_missing, review = self.main.apply_fieldlabel_results(st)
-        msg = f"{n_set} label(s) copied to the Accuracy tab."
-        if n_kept:
-            msg += f" {n_kept} point(s) already had a class there and were left as they are."
-        if n_missing:
-            msg += f" {n_missing} point(s) are no longer in their validation set (it was deleted or edited)."
-        if review:
-            msg += (f" {review} point(s) need your decision (helpers disagreed or were unsure); they stay "
-                    "unassigned on the Accuracy tab.")
-        QMessageBox.information(self, "Pull Labels", msg)
-        self.refresh()
-
-    def toggle_closed(self):
-        sid, st = self._selected_set()
-        if st is None:
-            return
-        status = st.meta().get("status")
-        if status == "used":
-            return
-        st.set_meta(status="open" if status == "closed" else "closed")
-        self.refresh()
-
-    def _open_folder(self):
-        sid, st = self._selected_set()
-        if st is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(st.folder))
-
-    # --- helpers ---
-    def _selected_helper(self):
-        sid, st = self._selected_set()
+    # --- helpers (one list per workspace) ---
+    def _selected_alias(self):
         rows = self.helpers_table.selectionModel().selectedRows()
-        if st is None or not rows:
-            return st, None, None
+        if not rows:
+            return None
         it = self.helpers_table.item(rows[0].row(), 0)
-        return st, it.data(Qt.UserRole), it.text()
+        return None if it is None else it.data(Qt.UserRole)
+
+    def _need_alias(self, title):
+        alias = self._selected_alias()
+        if alias is None:
+            QMessageBox.information(self, title, "Select a helper first.")
+        return alias
 
     def add_helper(self):
-        sid, st = self._selected_set()
-        if st is None:
+        self.registry.set_workspace(self.main.workspace_dir)
+        roster = self.registry.roster
+        if roster is None:
+            QMessageBox.information(self, "Add Helper", "Load an orthomosaic first.")
             return
-        name, ok = QInputDialog.getText(self, "Add Helper", "Helper name:",
-                                        text=f"Checker {len(st.helpers()) + 1}")
+        name, ok = QInputDialog.getText(self, "Add Helper", "Helper name (shared by every set):",
+                                        text=f"Checker {len(roster.helpers()) + 1}")
         if ok and name.strip():
             try:
-                st.add_helper(name)
+                roster.add(name)
             except fl.LabellingError as e:
                 QMessageBox.warning(self, "Add Helper", str(e))
             self.refresh()
 
     def rename_helper(self):
-        st, hid, alias = self._selected_helper()
-        if hid is None:
+        alias = self._need_alias("Rename Helper")
+        if alias is None:
             return
         name, ok = QInputDialog.getText(self, "Rename Helper", "New name:", text=alias)
         if ok and name.strip() and name.strip() != alias:
             try:
-                st.rename_helper(hid, name)
+                self.registry.rename_helper(alias, name)
             except fl.LabellingError as e:
                 QMessageBox.warning(self, "Rename Helper", str(e))
             self.refresh()
 
     def set_pin(self):
-        st, hid, alias = self._selected_helper()
-        if hid is None:
-            QMessageBox.information(self, "Set PIN", "Select a helper first.")
+        alias = self._need_alias("Set PIN")
+        if alias is None:
             return
         pin, ok = QInputDialog.getText(
             self, "Set PIN",
-            f"New PIN for {alias} (4 to 8 digits).\nLeave it empty to let {alias} choose one at the next sign-in.\n"
-            "Their tags are kept; devices signed in as them are signed out.")
+            f"New PIN for {alias} (4 to 8 digits), used for every set.\nLeave it empty to let {alias} choose one "
+            "at the next sign-in.\nTheir tags are kept; devices signed in as them are signed out.")
         if not ok:
             return
         pin = pin.strip()
         try:
             if pin:
-                st.set_pin(hid, pin)
+                self.registry.roster.set_pin(alias, pin)
                 QMessageBox.information(self, "Set PIN", f"{alias} can now sign in with PIN {pin}.")
             else:
-                st.reset_pin(hid)
+                self.registry.roster.reset_pin(alias)
                 QMessageBox.information(self, "Set PIN", f"{alias} chooses a new PIN at the next sign-in.")
         except fl.LabellingError as e:
             QMessageBox.warning(self, "Set PIN", str(e))
         self.refresh()
 
     def remove_helper(self):
-        st, hid, alias = self._selected_helper()
-        if hid is None:
-            QMessageBox.information(self, "Remove Helper", "Select a helper first.")
+        alias = self._need_alias("Remove Helper")
+        if alias is None:
             return
-        n = next((h["tagged"] for h in st.helper_stats() if h["helper_id"] == hid), 0)
+        tags = 0
+        for sid in self.registry.ids():
+            st = self.registry.get(sid)
+            hid = st.helper_id_for(alias)
+            if hid is not None and st.meta().get("status") != "used":
+                tags += next((h["tagged"] for h in st.helper_stats() if h["helper_id"] == hid), 0)
         if QMessageBox.question(self, "Remove Helper",
-                                f"Remove {alias} from this set and delete their {n} tag(s)? Their points go "
-                                "back to the pool for the other helpers. This cannot be undone.",
+                                f"Remove {alias} from this workspace and delete their {tags} tag(s) in every set "
+                                "not yet used for an assessment? Their points go back to the pool. Sets already "
+                                "used keep their tags. This cannot be undone.",
                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
         try:
-            st.delete_helper(hid)
-            print(f"Field Labelling: removed {alias} and {n} tag(s).")
+            changed, deleted, kept = self.registry.remove_helper(alias)
+            print(f"Field Labelling: removed {alias} and {deleted} tag(s) in {changed} set(s)"
+                  + (f"; {kept} used set(s) keep theirs." if kept else "."))
         except fl.LabellingError as e:
             QMessageBox.warning(self, "Remove Helper", str(e))
         self.refresh()
 
     def discard_tags(self):
-        st, hid, alias = self._selected_helper()
+        alias = self._need_alias("Discard Tags")
+        sid, st = self._selected_set()
+        if alias is None or st is None:
+            return
+        hid = st.helper_id_for(alias)
         if hid is None:
+            QMessageBox.information(self, "Discard Tags", f"{alias} has no tags in this set.")
             return
         if QMessageBox.question(self, "Discard Tags",
-                                f"Delete every tag by {alias}? Their points go back to the pool. This cannot "
-                                "be undone.", QMessageBox.Yes | QMessageBox.No,
-                                QMessageBox.No) != QMessageBox.Yes:
+                                f"Delete every tag by {alias} in {st.meta().get('name')}? Their points go back to "
+                                "the pool. Other sets are not touched. This cannot be undone.",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
         try:
             st.reset_helper_tags(hid)

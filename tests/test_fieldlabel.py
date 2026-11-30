@@ -262,3 +262,73 @@ def test_host_pin_delete_helper_and_alphabetical_classes(tmp_path, ortho):
     _, b = st.login("Checker 2", "2222")
     assert st.next_item(b) is not None
     assert held in [r[0] for r in st._db.execute("SELECT item_id FROM items WHERE claimed_by IS NULL OR claimed_by=?", (b,))]
+
+
+# ---------- one helper list per workspace ----------
+def two_sets(tmp_path, ortho):
+    rng = np.random.default_rng(3)
+    ws = str(tmp_path / "ortho_workspace")
+    folders = []
+    for k, name in enumerate(("Set A", "Set B")):
+        pts = [(100 * k + i + 1, 300000 + rng.uniform(5, 95), 1560000 + rng.uniform(5, 95)) for i in range(6)]
+        folders.append(fl.create_set(ws, name, pts, CLASSES, ortho, ["Checker 1", "Checker 2"],
+                                     overlap_frac=0, seed=k))
+    return ws, [os.path.basename(f) for f in folders]
+
+
+def test_one_sign_in_for_every_set(tmp_path, ortho):
+    ws, (sa, sb) = two_sets(tmp_path, ortho)
+    reg = fl.SetRegistry(ws)
+    srv = LabelServer(reg, port=0, host="127.0.0.1")
+    srv.start()
+    try:
+        base = f"http://127.0.0.1:{srv.port}"
+        code, r = call(base, "sets", srv.join_key)
+        assert code == 200 and r["helpers"] == ["Checker 1", "Checker 2"] and len(r["sets"]) == 2
+        code, r = call(base, "login", srv.join_key, body={"alias": "Checker 1", "pin": "4321"})
+        assert code == 200
+        tok = r["token"]
+        for sid in (sa, sb):                         # the same token works in both sets
+            code, st = call(base, f"{sid}/next", srv.join_key, tok)
+            assert code == 200 and st["item"]
+            code, st = call(base, f"{sid}/tag", srv.join_key, tok, {"item_id": st["item"]["item_id"], "label": "tree"})
+            assert code == 200
+        code, r = call(base, "sets", srv.join_key, tok)
+        assert r["alias"] == "Checker 1" and all(s["mine"] == 1 for s in r["sets"])
+        assert call(base, "login", srv.join_key, body={"alias": "Checker 1", "pin": "0000"})[0] == 403
+        # The host sets a new PIN once, for every set; the old sign-in stops working.
+        reg.roster.set_pin("Checker 1", "9999")
+        assert call(base, f"{sa}/next", srv.join_key, tok)[0] == 401
+        assert call(base, "login", srv.join_key, body={"alias": "Checker 1", "pin": "9999"})[0] == 200
+    finally:
+        srv.stop()
+        reg.close()
+
+
+def test_roster_keeps_old_pins_and_removes_everywhere(tmp_path, ortho):
+    ws, (sa, sb) = two_sets(tmp_path, ortho)
+    # A set made before the shared list: its own helper already chose a PIN.
+    old = fl.LabelStore(os.path.join(fl.labelling_root(ws), sa, fl.DB_NAME))
+    _, a = old.login("Checker 2", "2468")
+    old.tag(a, old.next_item(a), "grass")
+    old.close()
+    reg = fl.SetRegistry(ws)
+    A, B = reg.get(sa), reg.get(sb)
+    assert reg.roster.login("Checker 2", "2468")            # same PIN still works
+    with pytest.raises(fl.LabellingError):
+        reg.roster.login("Checker 2", "1111")
+    # Tags in B; A becomes used (scored): removing the helper clears B, keeps A.
+    _, hb, _ = reg.helper_in(sb, reg.roster.login("Checker 2", "2468"))
+    B.tag(hb, B.next_item(hb), "road")
+    A.set_meta(status="used")
+    changed, deleted, kept = reg.remove_helper("Checker 2")
+    assert (changed, deleted, kept) == (1, 1, 1)
+    assert B.progress()["done"] == 0 and A.progress()["done"] == 1
+    assert "Checker 2" not in reg.roster.aliases()
+    reg.forget(sa)
+    reg.get(sa)                                              # re-opening A does not bring the name back
+    assert "Checker 2" not in reg.roster.aliases()
+    # Rename reaches every set.
+    reg.rename_helper("Checker 1", "Ana")
+    assert reg.roster.aliases() == ["Ana"] and "Ana" in [h["alias"] for h in B.helpers()]
+    reg.close()

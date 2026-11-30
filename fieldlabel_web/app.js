@@ -84,40 +84,38 @@
   }
   function joinError(msg) { $("join-error").textContent = msg || ""; }
 
+  // Sign in once (name, then PIN), then choose a set. The same sign-in works in every set.
+  async function loadSets() {
+    const r = await api("sets");
+    S.sets = r.sets;
+    S.helpers = r.helpers || [];
+    return r;
+  }
+
+  function hideSteps() {
+    for (const id of ["step-name", "step-pin", "step-set"]) $(id).hidden = true;
+  }
+
   async function startJoin() {
     show("join");
     joinError("");
-    $("step-name").hidden = true;
-    $("step-pin").hidden = true;
+    hideSteps();
     if (!KEY) { joinError("Open the link or scan the QR code shown on the host PC."); return; }
+    let r;
     try {
-      S.sets = (await api("sets")).sets;
+      r = await loadSets();
     } catch (e) {
       joinError(e.status === 0 ? "Cannot reach the host PC. Check that you are on the same Wi-Fi or hotspot." : e.message);
       return;
     }
-    const list = $("set-list");
-    list.innerHTML = "";
-    if (!S.sets.length) { joinError("No set is open for labelling right now."); return; }
-    for (const s of S.sets) {
-      const b = document.createElement("button");
-      b.className = "choice";
-      b.innerHTML = `<b></b><span class="muted small"></span>`;
-      b.querySelector("b").textContent = s.name;
-      b.querySelector("span").textContent = `${s.done} of ${s.total} done`;
-      b.onclick = () => { for (const c of list.children) c.classList.remove("selected"); b.classList.add("selected"); pickSet(s); };
-      list.appendChild(b);
-    }
-    if (S.sets.length === 1) list.firstChild.click();
-  }
-
-  function pickSet(s) {
-    S.setId = s.set_id;
-    $("step-pin").hidden = true;
+    if (S.token && r.alias) { S.alias = r.alias; return showSets(); }
+    S.token = null;
+    $("join-lead").textContent = "Choose your name, then a set to label.";
     $("step-name").hidden = false;
     const names = $("name-list");
     names.innerHTML = "";
-    for (const a of s.helpers) {
+    if (!S.helpers.length) { joinError("The host has not added any helpers yet."); return; }
+    for (const a of S.helpers) {
       const c = document.createElement("button");
       c.className = "chip";
       c.textContent = a;
@@ -138,15 +136,62 @@
     ev.preventDefault();
     joinError("");
     try {
-      const r = await api(`${S.setId}/login`, { method: "POST", body: { alias: S.alias, pin: $("pin").value } });
+      const r = await api("login", { method: "POST", body: { alias: S.alias, pin: $("pin").value } });
       S.token = r.token;
-      store.set("fl_session", { setId: S.setId, token: S.token });
-      startLabel(r);
+      store.set("fl_session", { setId: null, token: S.token });
+      await loadSets();
+      showSets();
     } catch (e) {
       joinError(e.status === 0 ? "Cannot reach the host PC." : e.message);
     }
   });
   $("pin-back").onclick = () => { $("step-pin").hidden = true; };
+
+  function showSets() {
+    show("join");
+    hideSteps();
+    joinError("");
+    $("join-lead").textContent = "Choose a set to label. You can switch sets at any time from Pause.";
+    $("step-set").hidden = false;
+    $("who-line").textContent = `Signed in as ${S.alias}`;
+    const list = $("set-list");
+    list.innerHTML = "";
+    if (!S.sets.length) { joinError("No set is open for labelling right now."); return; }
+    for (const s of S.sets) {
+      const b = document.createElement("button");
+      b.className = "choice";
+      b.innerHTML = `<b></b><span class="muted small"></span>`;
+      b.querySelector("b").textContent = s.name;
+      const left = Math.max(0, s.total - s.done);
+      b.querySelector("span").textContent = `${s.done} of ${s.total} done` + (s.mine ? ` · ${s.mine} by you` : "") +
+        (left === 0 ? " · finished" : "");
+      b.onclick = () => openSet(s.set_id);
+      list.appendChild(b);
+    }
+  }
+
+  async function openSet(setId) {
+    joinError("");
+    S.setId = setId;
+    try {
+      const info = await api(`${setId}/me`);
+      store.set("fl_session", { setId, token: S.token });
+      startLabel(info);
+    } catch (e) {
+      if (e.status === 401) return signOut(true);
+      joinError(e.status === 0 ? "Cannot reach the host PC." : e.message);
+    }
+  }
+
+  async function switchSet() {
+    try { await flushOutbox(); } catch (e) { /* kept on the device; sent when that set is opened again */ }
+    store.set("fl_session", { setId: null, token: S.token });
+    S.setId = null;
+    try { await loadSets(); } catch (e) { return goOffline(); }
+    showSets();
+  }
+  $("switch-btn").onclick = switchSet;
+  $("not-me").onclick = () => signOut(false);
 
   function signOut(expired) {
     store.del("fl_session");
@@ -226,7 +271,7 @@
 
   function showDone() {
     $("pause-title").textContent = "All done for now";
-    $("pause-text").textContent = "There is nothing left for you in this set. Thank you! Tap Continue later to check whether more came free.";
+    $("pause-text").textContent = "There is nothing left for you in this set. Thank you! Choose another set, or tap Continue later to check whether more came free.";
     $("resume-btn").hidden = false;
     show("pause");
   }
@@ -470,7 +515,7 @@
   $("edit-return").onclick = returnToCurrent;
   $("unsure-btn").onclick = (e) => tag(S.info.special.unsure, e.currentTarget);
   $("none-btn").onclick = (e) => tag(S.info.special.none, e.currentTarget);
-  $("pause-btn").onclick = () => { renderProgress(); $("pause-title").textContent = "Paused"; $("pause-text").textContent = "Your tags are saved on the host PC. You can close this page and continue later with the same name and PIN."; $("resume-btn").hidden = false; show("pause"); };
+  $("pause-btn").onclick = () => { renderProgress(); $("pause-title").textContent = "Paused"; $("pause-text").textContent = "Your tags are saved on the host PC. You can close this page and continue later, in this or another set, with the same name and PIN."; $("resume-btn").hidden = false; show("pause"); };
   $("resume-btn").onclick = () => { show("label"); S.viewIdx = -1; nextItem(); };
   $("signout-btn").onclick = () => signOut(false);
   window.addEventListener("resize", layoutBoxes);
@@ -499,13 +544,16 @@
   (async () => {
     const saved = store.get("fl_session");
     if (saved && KEY) {
-      S.setId = saved.setId;
       S.token = saved.token;
-      try {
-        const info = await api(`${S.setId}/me`);
-        return startLabel(info);
-      } catch (e) {
-        S.token = null;
+      if (saved.setId) {
+        S.setId = saved.setId;
+        try {
+          const info = await api(`${S.setId}/me`);
+          return startLabel(info);
+        } catch (e) {
+          if (e.status === 401) S.token = null;
+          S.setId = null;
+        }
       }
     }
     startJoin();
