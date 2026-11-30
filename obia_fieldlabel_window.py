@@ -493,6 +493,135 @@ class FieldLabelWindow(QDialog):
             if p["alias"] == keep:
                 self.helpers_table.selectRow(r)
 
+    # --- task sets ---
+    def new_set(self):
+        m = self.main
+        sample = m.engine.accuracy_sample()
+        gdf = m._acc_points()
+        if not m.workspace_dir or m.engine.ortho_path is None:
+            QMessageBox.information(self, "Field Labeling", "Load an orthomosaic first.")
+            return
+        if sample is None or gdf is None or len(gdf) == 0:
+            QMessageBox.information(self, "Field Labeling",
+                                    "Generate a validation set on the Accuracy tab first, and select it. "
+                                    "A labeling set is made from the selected validation set.")
+            return
+        if sample.get("scored_in") or sample.get("promoted"):
+            QMessageBox.information(self, "Field Labeling",
+                                    f"{sample['name']} was already scored or used as training, so its labels "
+                                    "are already in. Generate a fresh validation set to label.")
+            return
+        if not m.classes:
+            QMessageBox.information(self, "Field Labeling", "Define the classes first.")
+            return
+        self.registry.set_workspace(m.workspace_dir)
+        roster = self.registry.roster
+        known = roster.aliases() if roster is not None else []
+        n_un = int(gdf["reference_class"].isna().sum())
+        dlg = NewSetDialog(self, len(gdf), n_un, f"{sample['name']} labeling", sample["name"],
+                           helpers=known or None)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        sub = gdf if dlg.points_combo.currentData() == "all" else gdf[gdf["reference_class"].isna()]
+        if len(sub) == 0:
+            QMessageBox.information(self, "Field Labeling", "There are no points to put in the set.")
+            return
+        in_use = set()
+        for sid in self.registry.ids():
+            st = self.registry.get(sid)
+            if st.meta().get("status") != "used":
+                in_use |= set(st.point_ids())
+        clash = in_use & set(int(p) for p in sub["point_id"])
+        if clash and QMessageBox.question(
+                self, "Field Labeling",
+                f"{len(clash)} of these points are already in another open set. Put them in this set too?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        m._ensure_workspace_dir()
+        helpers = dlg.helpers()
+        if roster is not None:
+            for a in helpers:          # new names join the workspace's helper list
+                roster.ensure(a)
+        points = [(int(r.point_id), float(r.geometry.x), float(r.geometry.y)) for r in sub.itertuples()]
+        classes = [(n, d["color"].name()) for n, d in m.classes.items()]
+        kwargs = dict(workspace_dir=m.workspace_dir, name=dlg.name_edit.text().strip(), points=points,
+                      classes=classes, ortho_path=m.engine.ortho_path, helpers=helpers,
+                      patch_m=dlg.patch_spin.value(), context_factor=dlg.context_spin.value(),
+                      overlap_frac=dlg.overlap_spin.value() / 100.0,
+                      sample_id=sample["id"], sample_name=sample["name"])
+        prog = QProgressDialog("Cutting image patches…", "Cancel", 0, len(points), self)
+        prog.setWindowTitle("New Field Labeling Set")
+        prog.setWindowModality(Qt.WindowModal)
+        prog.setMinimumDuration(0)
+        self._prog, self._new_name, self._new_n = prog, kwargs["name"], len(points)
+        self._worker = PatchWorker(kwargs)
+        self._thread = QThread(self)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        # Bound methods of this window, so Qt delivers them on the UI thread.
+        self._worker.progress.connect(self._on_patch_progress)
+        self._worker.finished.connect(self._on_set_created)
+        self._worker.failed.connect(self._on_set_failed)
+        prog.canceled.connect(self._cancel_new_set)
+        self._thread.start()
+
+    def _on_patch_progress(self, i, n):
+        if self._prog is not None:
+            self._prog.setValue(i)
+
+    def _cancel_new_set(self):
+        if self._worker is not None:
+            self._worker.cancel = True
+
+    def _end_new_set(self):
+        if self._prog is not None:
+            self._prog.close()
+            self._prog = None
+        self._thread.quit()
+        self._thread.wait(5000)
+
+    def _on_set_created(self, folder):
+        self._end_new_set()
+        print(f"Field Labeling: set '{self._new_name}' created with {self._new_n} points ({folder}).")
+        self.refresh()
+        self.sets_table.selectRow(self.sets_table.rowCount() - 1)
+
+    def _on_set_failed(self, msg):
+        self._end_new_set()
+        if msg:
+            QMessageBox.critical(self, "New Set", f"Could not create the set:\n{msg}")
+
+    def pull_labels(self):
+        sid, st = self._selected_set()
+        if st is None or st.meta().get("status") == "used":
+            return
+        n_set, n_kept, n_missing, review = self.main.apply_fieldlabel_results(st)
+        msg = f"{n_set} label(s) copied to the Accuracy tab."
+        if n_kept:
+            msg += f" {n_kept} point(s) already had a class there and were left as they are."
+        if n_missing:
+            msg += f" {n_missing} point(s) are no longer in their validation set (it was deleted or edited)."
+        if review:
+            msg += (f" {review} point(s) need your decision (helpers disagreed or were unsure); they stay "
+                    "unassigned on the Accuracy tab.")
+        QMessageBox.information(self, "Pull Labels", msg)
+        self.refresh()
+
+    def toggle_closed(self):
+        sid, st = self._selected_set()
+        if st is None:
+            return
+        status = st.meta().get("status")
+        if status == "used":
+            return
+        st.set_meta(status="open" if status == "closed" else "closed")
+        self.refresh()
+
+    def _open_folder(self):
+        sid, st = self._selected_set()
+        if st is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(st.folder))
+
     # --- helpers (one list per workspace) ---
     def _selected_alias(self):
         rows = self.helpers_table.selectionModel().selectedRows()
