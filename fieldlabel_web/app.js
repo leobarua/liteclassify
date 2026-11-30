@@ -252,6 +252,7 @@
     }
     $("back-btn").disabled = S.viewIdx + 1 >= S.history.length;
     renderHistory();
+    if (!T.open && !store.get(TOUR_KEY)) setTimeout(startTour, 300);
   }
 
   function labelName(l) {
@@ -386,6 +387,83 @@
     toastTimer = setTimeout(() => { t.hidden = true; }, 2200);
   }
 
+  // ---------- tour ----------
+  const TOUR_KEY = "fl_tour_done";
+  const T = { i: 0, open: false };
+  function tourSteps() {
+    const m = S.info ? S.info.set.patch_m : 10;
+    const wide = window.innerWidth >= 900;
+    return [
+      { el: "#stage", title: "The patch",
+        text: `This is the ${m} m square around one point. Decide what covers the spot under the crosshair.` },
+      { el: "#inset", title: "Zoomed-out view",
+        text: "The wider area, with the patch outlined in white. Tap it to swap the two views when you need context." },
+      { el: "#classes", title: "Tag it",
+        text: "Tap the class under the crosshair. It is saved on the host PC at once and the next patch appears." +
+              (wide ? " On a keyboard, the number keys work too." : "") },
+      { el: ".row3", title: "Not sure?",
+        text: "Tap Unsure if you cannot tell, or Mixed / none if the spot is a mix or fits no class. An honest Unsure is better than a guess." },
+      { el: "#back-btn", title: "Fix a mistake",
+        text: "Back reopens your earlier tags (so does tapping a thumbnail under the image). Tap the right class to change it." },
+      { el: ".counts", title: "Your progress",
+        text: "How many you have tagged, and how far the whole team is." },
+      { el: "#pause-btn", title: "Pause any time",
+        text: "Everything is already saved. Close the page whenever you like and continue later with the same name and PIN, on any device." },
+    ];
+  }
+
+  function startTour() {
+    if ($("label").hidden) return;
+    T.i = 0;
+    T.open = true;
+    $("tour").hidden = false;
+    renderTour();
+  }
+  function endTour() {
+    T.open = false;
+    $("tour").hidden = true;
+    store.set(TOUR_KEY, true);
+  }
+  function renderTour() {
+    const steps = tourSteps();
+    const st = steps[T.i];
+    const el = document.querySelector(st.el);
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+    const r = el ? el.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0, bottom: 0 };
+    const pad = 6;
+    Object.assign($("tour-spot").style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`,
+      width: `${r.width + 2 * pad}px`, height: `${r.height + 2 * pad}px` });
+    $("tour-step").textContent = `${T.i + 1} of ${steps.length}`;
+    $("tour-title").textContent = st.title;
+    $("tour-text").textContent = st.text;
+    $("tour-prev").hidden = T.i === 0;
+    $("tour-next").textContent = T.i === steps.length - 1 ? "Start labelling" : "Next";
+    // Card below the target when there is room, otherwise above it, otherwise over it.
+    const card = $("tour-card");
+    const ch = card.offsetHeight || 180;
+    const H = window.innerHeight;
+    let top;
+    if (r.bottom + pad + 12 + ch <= H - 8) top = r.bottom + pad + 12;
+    else if (r.top - pad - 12 - ch >= 8) top = r.top - pad - 12 - ch;
+    else top = Math.max(8, (H - ch) / 2);
+    card.style.top = `${top}px`;
+    // Beside its target horizontally too (matters on wide screens).
+    const W = window.innerWidth, cw = Math.min(400, W - 32);
+    const left = Math.min(Math.max(16, r.left + r.width / 2 - cw / 2), W - cw - 16);
+    Object.assign(card.style, { width: `${cw}px`, left: `${left}px`, right: "auto", margin: "0" });
+  }
+  function tourStep(d) {
+    const n = tourSteps().length;
+    if (T.i + d >= n) return endTour();
+    T.i = Math.max(0, T.i + d);
+    renderTour();
+  }
+  $("tour-next").onclick = () => tourStep(1);
+  $("tour-prev").onclick = () => tourStep(-1);
+  $("tour-skip").onclick = endTour;
+  $("help-btn").onclick = startTour;
+  window.addEventListener("resize", () => { if (T.open) renderTour(); });
+
   // ---------- wiring ----------
   $("inset").onclick = () => { S.swapped = !S.swapped; renderViews(); };
   $("back-btn").onclick = back;
@@ -398,6 +476,12 @@
   window.addEventListener("resize", layoutBoxes);
 
   document.addEventListener("keydown", (e) => {
+    if (T.open) {
+      if (e.key === "Escape") endTour();
+      else if (e.key === "ArrowRight" || e.key === "Enter") { e.preventDefault(); tourStep(1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); tourStep(-1); }
+      return;
+    }
     if ($("label").hidden || e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
     if (/^[0-9]$/.test(k)) {

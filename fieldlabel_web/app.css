@@ -219,3 +219,23 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation-duration: 0s !important; }
 }
+
+/* ---------- tour ---------- */
+.tour { position: fixed; inset: 0; z-index: 20; }
+.tour-spot {
+  position: fixed; border-radius: 14px; box-shadow: 0 0 0 9999px rgba(8, 10, 14, .68);
+  outline: 2px solid #fff; transition: all .25s ease; pointer-events: none;
+}
+.tour-card {
+  position: fixed; left: 16px; right: 16px; max-width: 400px; margin: 0 auto;
+  background: var(--surface); color: var(--text); border-radius: 16px; padding: 16px 16px 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .35); transition: top .25s ease;
+}
+.tour-card h3 { margin: 2px 0 6px; font-size: 18px; }
+.tour-card p { margin: 0 0 8px; line-height: 1.45; }
+.tour-step { text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.tour-actions { display: flex; align-items: center; gap: 8px; }
+.tour-actions .grow { flex: 1; }
+.tour-actions .link { width: auto; padding: 10px 2px; }
+.tour-actions .primary { min-height: 44px; padding: 10px 18px; }
+.tour-actions .secondary { min-height: 44px; }

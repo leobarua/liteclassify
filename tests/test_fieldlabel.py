@@ -223,3 +223,35 @@ def test_server_restarts_on_same_port(tmp_path, ortho):
     assert call(f"http://127.0.0.1:{port}", "sets", srv2.join_key)[0] == 200
     srv2.stop()
     reg.close()
+
+
+def test_host_pin_delete_helper_and_alphabetical_classes(tmp_path, ortho):
+    ws, folder, _ = make_set(tmp_path, ortho, n=6, overlap=0)
+    st = fl.LabelStore(os.path.join(folder, fl.DB_NAME))
+    st._db.execute("INSERT INTO classes VALUES (3, 'crop 10', '#000000')")
+    st._db.execute("INSERT INTO classes VALUES (4, 'Crop 2', '#000000')")
+    st._db.commit()
+    assert st.class_order_for(1) == ["Crop 2", "crop 10", "grass", "road", "tree"]
+    tok, a = st.login("Checker 1", "1234")
+    # The host gives a new PIN: the old one and the old sign-in stop working.
+    st.set_pin(a, "8888")
+    with pytest.raises(fl.LabellingError):
+        st.helper_for_token(tok)
+    with pytest.raises(fl.LabellingError):
+        st.login("Checker 1", "1234")
+    _, a = st.login("Checker 1", "8888")
+    with pytest.raises(fl.LabellingError):
+        st.set_pin(a, "12")
+    # Removing a helper deletes their tags and frees their points.
+    for _ in range(3):
+        st.tag(a, st.next_item(a), "tree")
+    held = st.next_item(a)
+    assert st.progress()["done"] == 3
+    st.delete_helper(a)
+    assert st.progress()["done"] == 0
+    assert [h["alias"] for h in st.helpers()] == ["Checker 2"]
+    with pytest.raises(fl.LabellingError):
+        st.login("Checker 1", "8888")
+    _, b = st.login("Checker 2", "2222")
+    assert st.next_item(b) is not None
+    assert held in [r[0] for r in st._db.execute("SELECT item_id FROM items WHERE claimed_by IS NULL OR claimed_by=?", (b,))]

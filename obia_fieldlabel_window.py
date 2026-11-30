@@ -136,9 +136,8 @@ class NewSetDialog(QDialog):
         self.overlap_spin.setSuffix(" %")
         self.overlap_spin.setToolTip("Share of points every helper labels, to measure agreement between them")
         form.addRow("Shared points:", self.overlap_spin)
-        note = QLabel("Validation sets are blind: helpers see the orthomosaic only, never the map, and "
-                      "the class buttons are shuffled for each helper. A set is locked once its labels "
-                      "are used in an accuracy assessment.")
+        note = QLabel("Validation sets are blind: helpers see the orthomosaic only, never the map. A set "
+                      "is locked once its labels are used in an accuracy assessment.")
         note.setWordWrap(True)
         note.setStyleSheet("color: #666; font-size: 10.5px;")
         form.addRow(note)
@@ -295,13 +294,18 @@ class FieldLabelWindow(QDialog):
         b = QPushButton("Rename…")
         b.clicked.connect(self.rename_helper)
         row.addWidget(b)
-        b = QPushButton("Reset PIN")
-        b.setToolTip("The helper chooses a new PIN at their next sign-in; their tags are kept")
-        b.clicked.connect(self.reset_pin)
+        b = QPushButton("Set PIN…")
+        b.setToolTip("Give a helper who forgot their PIN a new one (or let them choose one at their next "
+                     "sign-in); their tags are kept")
+        b.clicked.connect(self.set_pin)
         row.addWidget(b)
         b = QPushButton("Discard Tags…")
         b.setToolTip("Delete every tag of this helper, for example after guessing; their points go back to the pool")
         b.clicked.connect(self.discard_tags)
+        row.addWidget(b)
+        b = QPushButton("Remove Helper…")
+        b.setToolTip("Remove this helper from the set, with every tag they made")
+        b.clicked.connect(self.remove_helper)
         row.addWidget(b)
         row.addStretch()
         hl.addLayout(row)
@@ -619,12 +623,45 @@ class FieldLabelWindow(QDialog):
                 QMessageBox.warning(self, "Rename Helper", str(e))
             self.refresh()
 
-    def reset_pin(self):
+    def set_pin(self):
         st, hid, alias = self._selected_helper()
         if hid is None:
+            QMessageBox.information(self, "Set PIN", "Select a helper first.")
             return
-        st.reset_pin(hid)
-        QMessageBox.information(self, "Reset PIN", f"{alias} chooses a new PIN at the next sign-in.")
+        pin, ok = QInputDialog.getText(
+            self, "Set PIN",
+            f"New PIN for {alias} (4 to 8 digits).\nLeave it empty to let {alias} choose one at the next sign-in.\n"
+            "Their tags are kept; devices signed in as them are signed out.")
+        if not ok:
+            return
+        pin = pin.strip()
+        try:
+            if pin:
+                st.set_pin(hid, pin)
+                QMessageBox.information(self, "Set PIN", f"{alias} can now sign in with PIN {pin}.")
+            else:
+                st.reset_pin(hid)
+                QMessageBox.information(self, "Set PIN", f"{alias} chooses a new PIN at the next sign-in.")
+        except fl.LabellingError as e:
+            QMessageBox.warning(self, "Set PIN", str(e))
+        self.refresh()
+
+    def remove_helper(self):
+        st, hid, alias = self._selected_helper()
+        if hid is None:
+            QMessageBox.information(self, "Remove Helper", "Select a helper first.")
+            return
+        n = next((h["tagged"] for h in st.helper_stats() if h["helper_id"] == hid), 0)
+        if QMessageBox.question(self, "Remove Helper",
+                                f"Remove {alias} from this set and delete their {n} tag(s)? Their points go "
+                                "back to the pool for the other helpers. This cannot be undone.",
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        try:
+            st.delete_helper(hid)
+            print(f"Field Labelling: removed {alias} and {n} tag(s).")
+        except fl.LabellingError as e:
+            QMessageBox.warning(self, "Remove Helper", str(e))
         self.refresh()
 
     def discard_tags(self):

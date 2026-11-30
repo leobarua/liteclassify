@@ -13,8 +13,8 @@ is not tagged within CLAIM_LEASE_S goes back to the pool, so a helper who leaves
 hold items hostage. A share of items (overlap) goes to every helper, mixed in, to measure
 agreement between helpers.
 
-Validation sets are blind: patches are cut from the orthomosaic only, never the map, and the
-class buttons are shuffled per helper so there is no default button.
+Validation sets are blind: patches are cut from the orthomosaic only, never the map. The class
+buttons are in alphabetical order for everyone.
 """
 import hashlib
 import json
@@ -240,6 +240,25 @@ class LabelStore:
         with self._lock, self._db:
             self._db.execute("UPDATE helpers SET pin_hash=NULL WHERE helper_id=?", (helper_id,))
             self._db.execute("DELETE FROM tokens WHERE helper_id=?", (helper_id,))
+
+    def set_pin(self, helper_id, pin):
+        """ The host sets a helper's PIN (they forgot theirs); their devices are signed out. """
+        pin = str(pin or "").strip()
+        if not re.fullmatch(r"\d{4,8}", pin):
+            raise LabellingError("The PIN must be 4 to 8 digits.")
+        with self._lock, self._db:
+            self._db.execute("UPDATE helpers SET pin_hash=? WHERE helper_id=?",
+                             (_hash_pin(pin, self.meta().get("set_id", "")), helper_id))
+            self._db.execute("DELETE FROM tokens WHERE helper_id=?", (helper_id,))
+
+    def delete_helper(self, helper_id):
+        """ Removes a helper and every tag they made; their points go back to the pool. """
+        with self._lock, self._db:
+            self._check_writable()
+            self._db.execute("DELETE FROM tags WHERE helper_id=?", (helper_id,))
+            self._db.execute("DELETE FROM tokens WHERE helper_id=?", (helper_id,))
+            self._db.execute("UPDATE items SET claimed_by=NULL, claimed_at=NULL WHERE claimed_by=?", (helper_id,))
+            self._db.execute("DELETE FROM helpers WHERE helper_id=?", (helper_id,))
 
     def reset_helper_tags(self, helper_id):
         """ Discards every tag of one helper (an untrustworthy run) and frees their claims. """
@@ -476,13 +495,12 @@ class LabelStore:
     def patch_path(self, item_id, kind):
         return os.path.join(self.folder, "patches", f"{int(item_id)}_{'p' if kind == 'p' else 'c'}.jpg")
 
-    def class_order_for(self, hid):
-        """ The class buttons in the order this helper sees them: shuffled per helper in a
-        blind set, else the workspace order. """
-        names = [n for n, _ in self.classes()]
-        if self.meta().get("blind"):
-            random.Random(f"{self.meta().get('seed')}:{hid}").shuffle(names)
-        return names
+    def class_order_for(self, hid=None):
+        """ The class buttons in alphabetical order (numbers inside names in numeric order:
+        crop 2 before crop 10), the same for every helper. """
+        def key(n):
+            return [int(t) if t.isdigit() else t.casefold() for t in re.split(r"(\d+)", n)]
+        return sorted((n for n, _ in self.classes()), key=key)
 
 
 class SetRegistry:

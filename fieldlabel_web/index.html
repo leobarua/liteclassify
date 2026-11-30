@@ -49,6 +49,9 @@
         <div class="mine"><b id="mine">0</b> <span class="muted">tagged by you</span></div>
         <div class="team small muted"><span id="team-done">0</span> / <span id="team-total">0</span> done (<span id="team-pct">0</span>%)</div>
       </div>
+      <button class="icon" id="help-btn" title="How this page works" aria-label="Show the tour">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><text x="12" y="16.6" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui, sans-serif">?</text></svg>
+      </button>
       <button class="icon" id="pause-btn" title="Pause" aria-label="Pause">
         <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
       </button>
@@ -99,6 +102,22 @@
       <button class="link" id="signout-btn">Sign out</button>
     </div>
   </section>
+
+  <!-- First-time tour -->
+  <div class="tour" id="tour" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title">
+    <div class="tour-spot" id="tour-spot"></div>
+    <div class="tour-card" id="tour-card">
+      <div class="tour-step small muted" id="tour-step"></div>
+      <h3 id="tour-title"></h3>
+      <p id="tour-text"></p>
+      <div class="tour-actions">
+        <button class="link" id="tour-skip">Skip tour</button>
+        <span class="grow"></span>
+        <button class="secondary" id="tour-prev">Back</button>
+        <button class="primary" id="tour-next">Next</button>
+      </div>
+    </div>
+  </div>
 
   <div class="offline" id="offline" hidden role="status">
     <span class="spinner"></span>
