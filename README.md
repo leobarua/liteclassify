@@ -85,7 +85,7 @@ To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md); contributions require a
 
 If you publish work made with Lite Classify, please cite the version you used:
 
-> Barua, L. D. (2026). *Lite Classify* (Version 1.3) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23462352
+> Barua, L. D. (2026). *Lite Classify* (Version 1.3) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24679400
 
 To cite all versions, use the concept DOI
 [10.5281/zenodo.23462352](https://doi.org/10.5281/zenodo.23462352). Other formats (BibTeX, APA)

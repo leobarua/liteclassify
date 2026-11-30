@@ -28,6 +28,9 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.23462352"
     description: "Concept DOI: all versions of Lite Classify (resolves to the newest)"
+  - type: doi
+    value: "10.5281/zenodo.24679400"
+    description: "Version DOI: Lite Classify 1.3"
 keywords:
   - GEOBIA
   - object-based image analysis
