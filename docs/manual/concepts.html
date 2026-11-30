@@ -53,10 +53,10 @@
     <li><a href="#separability"><span class="n">5.7</span>Class separability</a></li>
     <li><a href="#retraining"><span class="n">5.8</span>Why retraining matters</a></li>
     <li><a href="#greenness"><span class="n">5.9</span>Greenness refinement</a></li>
-    <li><a href="#sieve"><span class="n">5.10</span>Generalisation</a></li>
+    <li><a href="#sieve"><span class="n">5.10</span>Generalization</a></li>
     <li><a href="#accuracy"><span class="n">5.11</span>Accuracy assessment</a></li>
   </ol>
-  <p class="toc-meta">Version 1.2 <span id="dl-wrap" hidden>(downloads: <span id="dl-count"></span>)</span> · Worked example: the 13.5&nbsp;ha CAFS experimental agricultural site, Los Baños, mapped into nine classes.</p>
+  <p class="toc-meta">Version 1.3 <span id="dl-wrap" hidden>(downloads: <span id="dl-count"></span>)</span> · Worked example: the 13.5&nbsp;ha CAFS experimental agricultural site, Los Baños, mapped into nine classes.</p>
 </aside>
 
 <main>
@@ -67,22 +67,22 @@
 </section>
 
 <h2 id="objects"><span class="num">5.1</span>Objects, not pixels</h2>
-<p>Object-based image analysis classifies groups of similar neighbouring pixels instead of single pixels. A group carries far more evidence than a pixel: its average colour, how varied it is inside, its texture, its shape, its height and how it compares with its neighbours. It also removes the scattered single-pixel speckle that pixel-by-pixel maps suffer from.</p>
+<p>Object-based image analysis classifies groups of similar neighboring pixels instead of single pixels. A group carries far more evidence than a pixel: its average color, how varied it is inside, its texture, its shape, its height and how it compares with its neighbors. It also removes the scattered single-pixel speckle that pixel-by-pixel maps suffer from.</p>
 <div class="strip c3">
   <figure><img src="img/obj_pixels.jpg" alt="Crop beds and grass at 5 cm"><figcaption><b>Pixels</b> 5 cm each. A single pixel says little.</figcaption></figure>
-  <figure><img src="img/obj_boundaries.jpg" alt="Same view with yellow segment outlines"><figcaption><b>Segments</b> Groups that share colour and position.</figcaption></figure>
-  <figure><img src="img/obj_means.jpg" alt="Same view with each segment filled with its mean colour"><figcaption><b>Objects</b> Each now has one colour, one texture, one shape.</figcaption></figure>
+  <figure><img src="img/obj_boundaries.jpg" alt="Same view with yellow segment outlines"><figcaption><b>Segments</b> Groups that share color and position.</figcaption></figure>
+  <figure><img src="img/obj_means.jpg" alt="Same view with each segment filled with its mean color"><figcaption><b>Objects</b> Each now has one color, one texture, one shape.</figcaption></figure>
 </div>
 <p>At drone resolution a tree crown or roof spans hundreds of pixels, so objects match real things on the ground. Resolution can also be too fine. Below roughly 1–5 cm per pixel the segmenter starts outlining individual leaves and roof sheets, and objects stop meaning anything. About 5–10 cm per pixel suits field-, bed- and crown-scale work. The worked example is captured at 2.16 cm and segmented at 5 cm.</p>
 <div class="note"><p><strong>RGB only.</strong> Consumer drone cameras record red, green and blue, with no near-infrared. That rules out NDVI, so Lite Classify leans on visible-light vegetation indices, texture, height and learned appearance instead.</p></div>
 
 <h2 id="slic"><span class="num">5.2</span>Segmentation with SLIC</h2>
-<p>SLIC (Simple Linear Iterative Clustering) is k-means clustering on five numbers per pixel: three colour values in CIELAB space (L*, a*, b*) and the pixel's x and y. Seeds start on a regular grid. Each pixel then joins the nearest seed, where "near" mixes colour and distance:</p>
-<p class="mono" style="font-size:18px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:16px 20px;text-align:center">D = √( d<sub>colour</sub>² + (d<sub>space</sub> / S)² · m² )</p>
-<p><em>S</em> is the seed spacing and <em>m</em> is <strong>compactness</strong>. CIELAB is used because distances in it track how different two colours look to a person. After about ten rounds of moving seeds and reassigning pixels, a clean-up pass makes every segment a single connected piece.</p>
+<p>SLIC (Simple Linear Iterative Clustering) is k-means clustering on five numbers per pixel: three color values in CIELAB space (L*, a*, b*) and the pixel's x and y. Seeds start on a regular grid. Each pixel then joins the nearest seed, where "near" mixes color and distance:</p>
+<p class="mono" style="font-size:18px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:16px 20px;text-align:center">D = √( d<sub>color</sub>² + (d<sub>space</sub> / S)² · m² )</p>
+<p><em>S</em> is the seed spacing and <em>m</em> is <strong>compactness</strong>. CIELAB is used because distances in it track how different two colors look to a person. After about ten rounds of moving seeds and reassigning pixels, a clean-up pass makes every segment a single connected piece.</p>
 
 <h3>Number of segments: the scale of the map</h3>
-<p>This one setting decides how big objects are, and it is the most important choice in OBIA. Too many, and crowns and roofs are cut into fragments (more labelling, but edges are kept). Too few, and objects straddle two cover types, which no classifier can fix. The worked example asked for <span data-d="segmentation.requested" data-fmt="int"></span> segments over <span data-d="grid.area_ha" data-fmt="f1"></span> ha and got <span data-d="segmentation.segments" data-fmt="int"></span>, about <span data-d="segmentation.mean_area_m2" data-fmt="f1"></span> m² each: part of a bed, part of a crown or a roof. That is small on purpose: crop beds, ditches and paths are only a few objects wide.</p>
+<p>This one setting decides how big objects are, and it is the most important choice in OBIA. Too many, and crowns and roofs are cut into fragments (more labeling, but edges are kept). Too few, and objects straddle two cover types, which no classifier can fix. The worked example asked for <span data-d="segmentation.requested" data-fmt="int"></span> segments over <span data-d="grid.area_ha" data-fmt="f1"></span> ha and got <span data-d="segmentation.segments" data-fmt="int"></span>, about <span data-d="segmentation.mean_area_m2" data-fmt="f1"></span> m² each: part of a bed, part of a crown or a roof. That is small on purpose: crop beds, ditches and paths are only a few objects wide.</p>
 <div class="strip c3">
   <figure><img src="img/seg_k30000.jpg" alt="Segments at a 30,000 target"><figcaption><b>30,000</b> ~<span data-d="seg_series.k30000.mean_area_m2" data-fmt="f0"></span> m² objects. Plots and the ground beside them begin to share objects.</figcaption></figure>
   <figure><img src="img/seg_k67536.jpg" alt="Segments at a 67,536 target"><figcaption><b>67,536 (used here)</b> ~<span data-d="seg_series.k67536.mean_area_m2" data-fmt="f0"></span> m² objects. Greenhouse edges and small plots separate.</figcaption></figure>
@@ -91,14 +91,14 @@
 <p class="caption">The same patch of greenhouses and small plots, segmented on its own at each scene-wide density.</p>
 
 <h3>Compactness and sigma</h3>
-<p><strong>Compactness</strong> trades colour against regularity: low values let segments follow colour edges closely; high values make them blocky and even. <strong>Sigma</strong> blurs the image slightly before clustering so that fine texture and sensor noise do not seed spurious segments.</p>
+<p><strong>Compactness</strong> trades color against regularity: low values let segments follow color edges closely; high values make them blocky and even. <strong>Sigma</strong> blurs the image slightly before clustering so that fine texture and sensor noise do not seed spurious segments.</p>
 <div class="gallery">
   <figure class="g-main"><img src="" alt=""><figcaption></figcaption></figure>
   <div class="g-bar">
     <button class="g-step" type="button" data-step="-1" aria-label="Previous">‹</button>
     <div class="g-thumbs" role="tablist" aria-label="Segmentation settings">
       <button type="button" data-thumb="img/seg_k67536.jpg" data-src="img/seg_k67536.jpg" data-alt="Compactness 0.15, sigma 2.5" data-cap="<b>Compactness 0.15 · sigma 2.5 (defaults, used here).</b> Follows greenhouse edges and plot margins.">Defaults</button>
-      <button type="button" data-thumb="img/seg_m005.jpg" data-src="img/seg_m005.jpg" data-alt="Compactness 0.05" data-cap="<b>Compactness 0.05.</b> Hugs colour edges; sizes become irregular.">Compactness 0.05</button>
+      <button type="button" data-thumb="img/seg_m005.jpg" data-src="img/seg_m005.jpg" data-alt="Compactness 0.05" data-cap="<b>Compactness 0.05.</b> Hugs color edges; sizes become irregular.">Compactness 0.05</button>
       <button type="button" data-thumb="img/seg_m050.jpg" data-src="img/seg_m050.jpg" data-alt="Compactness 0.5" data-cap="<b>Compactness 0.5.</b> Regular, honeycomb-like; cuts across weak edges.">Compactness 0.5</button>
       <button type="button" data-thumb="img/seg_s0.jpg" data-src="img/seg_s0.jpg" data-alt="Sigma 0" data-cap="<b>Sigma 0.</b> No smoothing: ragged outlines that chase texture.">Sigma 0</button>
       <button type="button" data-thumb="img/seg_s6.jpg" data-src="img/seg_s6.jpg" data-alt="Sigma 6" data-cap="<b>Sigma 6.</b> Heavy smoothing: rounder, softer outlines; small features blur away.">Sigma 6</button>
@@ -108,25 +108,25 @@
   </div>
 </div>
 <details class="why"><summary>Large images: tiles, and GPU vs CPU</summary>
-<p>When one run would not fit in memory, Lite Classify segments the image in <strong>tiles</strong> with an overlap margin. Colour is scaled over the whole scene first and every tile aims for the same segment size, so tiles match. Each overlap pixel goes to the segment whose centre owns it, and leftover slivers merge into the neighbour they share most border with, so no object is cut or duplicated at a tile seam. Images that fit keep the single-run path.</p>
-<p>The CPU engine is scikit-image's SLIC. The GPU engine is a PyTorch version of the same clustering. They scale compactness differently, so the same value gives similar but not identical segments, and the GPU's parallel updates make it not bit-for-bit repeatable (about 98% of pixels agree between runs). Pick one engine for a project and keep it; the realised segment count, not the requested one, is what to report.</p>
+<p>When one run would not fit in memory, Lite Classify segments the image in <strong>tiles</strong> with an overlap margin. Color is scaled over the whole scene first and every tile aims for the same segment size, so tiles match. Each overlap pixel goes to the segment whose center owns it, and leftover slivers merge into the neighbor they share most border with, so no object is cut or duplicated at a tile seam. Images that fit keep the single-run path.</p>
+<p>The CPU engine is scikit-image's SLIC. The GPU engine is a PyTorch version of the same clustering. They scale compactness differently, so the same value gives similar but not identical segments, and the GPU's parallel updates make it not bit-for-bit repeatable (about 98% of pixels agree between runs). Pick one engine for a project and keep it; the realized segment count, not the requested one, is what to report.</p>
 </details>
 
 <h2 id="features"><span class="num">5.3</span>The object fingerprint</h2>
-<p>Once segmented, every object is summarised by a fixed list of numbers. These numbers, not the image, are what the classifier learns from. Nineteen come from the RGB image alone; a DSM adds five more. Optionally, 20 appearance components from DINOv2 join them (<a href="#dinov2">5.4</a>): the worked example's classifier used all <span data-d="features.total"></span>.</p>
+<p>Once segmented, every object is summarized by a fixed list of numbers. These numbers, not the image, are what the classifier learns from. Nineteen come from the RGB image alone; a DSM adds five more. Optionally, 20 appearance components from DINOv2 join them (<a href="#dinov2">5.4</a>): the worked example's classifier used all <span data-d="features.total"></span>.</p>
 
 <h3 id="feature-table">All 24 features</h3>
 <div class="table-wrap"><table>
   <thead><tr><th>Group</th><th>Feature</th><th>What it measures</th><th>Helps separate</th></tr></thead>
   <tbody>
-    <tr><td rowspan="3">Colour</td><td><code>r_mean</code> <code>g_mean</code> <code>b_mean</code></td><td>Average of each band</td><td>Overall colour; dark shade and gaps</td></tr>
+    <tr><td rowspan="3">Color</td><td><code>r_mean</code> <code>g_mean</code> <code>b_mean</code></td><td>Average of each band</td><td>Overall color; dark shade and gaps</td></tr>
     <tr><td><code>r_std</code> <code>g_std</code> <code>b_std</code></td><td>Spread of each band inside the object</td><td>Ragged crown vs. lawn or roof</td></tr>
     <tr><td><code>brightness_mean</code></td><td>Average of (R+G+B)/3</td><td>Sunlit vs. shaded surfaces</td></tr>
     <tr><td rowspan="3">Vegetation index</td><td><code>exg_mean</code></td><td>Excess Green, 2g − r − b</td><td>Plants vs. soil, roads, roofs</td></tr>
     <tr><td><code>vari_mean</code></td><td>(G − R) / (G + R − B)</td><td>Green cover, damped for light</td></tr>
     <tr><td><code>ngrdi_mean</code></td><td>(G − R) / (G + R)</td><td>Greenness, NDVI stand-in</td></tr>
-    <tr><td rowspan="4">Texture (GLCM)</td><td><code>contrast</code></td><td>Grey-level difference between neighbours</td><td>Canopy vs. smooth roof</td></tr>
-    <tr><td><code>homogeneity</code></td><td>Closeness of neighbouring grey levels</td><td>Uniform surfaces</td></tr>
+    <tr><td rowspan="4">Texture (GLCM)</td><td><code>contrast</code></td><td>Gray-level difference between neighbors</td><td>Canopy vs. smooth roof</td></tr>
+    <tr><td><code>homogeneity</code></td><td>Closeness of neighboring gray levels</td><td>Uniform surfaces</td></tr>
     <tr><td><code>energy</code></td><td>Orderliness (angular second moment)</td><td>Repetitive surfaces</td></tr>
     <tr><td><code>entropy</code></td><td>Disorder of the texture</td><td>Complex canopy</td></tr>
     <tr><td rowspan="3">Shape</td><td><code>area</code> <code>perimeter</code></td><td>Size of the outline, m² and m</td><td>Object size</td></tr>
@@ -137,13 +137,13 @@
     <tr><td><code>slope_mean</code></td><td>Mean slope in degrees</td><td>Tilted roofs and crown sides vs. flat ground</td></tr>
     <tr><td><code>dsm_rel_neighbors</code></td><td>Own mean height minus touching objects' mean</td><td>Raised objects (crowns, roofs) vs. sunken (gaps, roads)</td></tr>
     <tr><td><code>hag_mean</code></td><td>Mean height above a ground surface estimated from the DSM</td><td>Tall cover vs. low cover, on any slope</td></tr>
-    <tr><td>Appearance (optional)</td><td><code>deep_5m_pc1…10</code> <code>deep_10m_pc1…10</code></td><td>Principal components of the DINOv2 description of 5 m and 10 m patches</td><td>Canopy types of similar colour and height; stand pattern</td></tr>
+    <tr><td>Appearance (optional)</td><td><code>deep_5m_pc1…10</code> <code>deep_10m_pc1…10</code></td><td>Principal components of the DINOv2 description of 5 m and 10 m patches</td><td>Canopy types of similar color and height; stand pattern</td></tr>
   </tbody>
 </table></div>
 <p>The three vegetation indices use chromatic coordinates, each band divided by R + G + B, so that a shaded leaf and a sunlit leaf score alike. Random Forest needs no rescaling, so features go in as measured.</p>
 
 <h3 id="feature-res">Measuring finer than you segment</h3>
-<p>Coarsening the image keeps objects crown-sized, but it also throws away the fine detail texture is computed from. Lite Classify separates the two: segments are drawn on the working grid, and colour and texture are read from the original file at the finer resolution you set in <span class="ui">Colour/texture at</span>. In the worked example, outlines come from the 5 cm grid and every object's colour and texture from the native 2.16 cm pixels, about five times as many pixels per object. Height features always use the DSM on the working grid.</p>
+<p>Coarsening the image keeps objects crown-sized, but it also throws away the fine detail texture is computed from. Lite Classify separates the two: segments are drawn on the working grid, and color and texture are read from the original file at the finer resolution you set in <span class="ui">Color/texture at</span>. In the worked example, outlines come from the 5 cm grid and every object's color and texture from the native 2.16 cm pixels, about five times as many pixels per object. Height features always use the DSM on the working grid.</p>
 
 <h3 id="explorer">Feature explorer</h3>
 <p>Pick a feature to see its value for every object in one patch of the worked example: crop beds, grass strips, bare ground, the road, greenhouse roofs and trees.</p>
@@ -153,10 +153,10 @@
     <div class="fx-view"></div>
   </div>
 </div>
-<p class="small">Colour ramps are stretched to the 2nd–98th percentile of objects in this patch. The neighbour features use a blue–red ramp centred on zero.</p>
+<p class="small">Color ramps are stretched to the 2nd–98th percentile of objects in this patch. The neighbor features use a blue–red ramp centered on zero.</p>
 
 <h3 id="glcm">Texture, step by step</h3>
-<p>Texture comes from a <strong>grey-level co-occurrence matrix</strong> (GLCM). The object is turned to grey, reduced to 15 grey levels, and every pair of touching pixels is tallied by its two levels, in four directions. A smooth surface puts all its pairs on the diagonal (same level next to same level). A busy one scatters them.</p>
+<p>Texture comes from a <strong>gray-level co-occurrence matrix</strong> (GLCM). The object is turned to gray, reduced to 15 gray levels, and every pair of touching pixels is tallied by its two levels, in four directions. A smooth surface puts all its pairs on the diagonal (same level next to same level). A busy one scatters them.</p>
 <div class="glcm">
   <div class="glcm-card" data-glcm="tree">
     <h4>A tree object</h4>
@@ -171,9 +171,9 @@
     <dl class="glcm-stats"></dl>
   </div>
 </div>
-<p style="margin-top:18px">A painted or weathered roof can come close to a crown in mean colour. Texture helps separate them: these are typical objects of each kind, and the crown's contrast is several times the roof's. Objects smaller than 16 pixels get neutral texture values.</p>
+<p style="margin-top:18px">A painted or weathered roof can come close to a crown in mean color. Texture helps separate them: these are typical objects of each kind, and the crown's contrast is several times the roof's. Objects smaller than 16 pixels get neutral texture values.</p>
 <details class="why"><summary>Exactly how Lite Classify computes texture</summary>
-<p>Luminance is 0.299R + 0.587G + 0.114B. Grey levels 1–15 hold the object's pixels; level 0 marks pixels outside the object and is dropped, then the matrix is renormalised so only pairs inside the object count. Pairs are one pixel apart at 0°, 45°, 90° and 135°, counted symmetrically. Contrast, homogeneity and energy are averaged over the four directions. Entropy is computed in bits and summed over the four directions, so its values run about four times a single-direction entropy; the classifier is unaffected by that scale.</p>
+<p>Luminance is 0.299R + 0.587G + 0.114B. Gray levels 1–15 hold the object's pixels; level 0 marks pixels outside the object and is dropped, then the matrix is renormalized so only pairs inside the object count. Pairs are one pixel apart at 0°, 45°, 90° and 135°, counted symmetrically. Contrast, homogeneity and energy are averaged over the four directions. Entropy is computed in bits and summed over the four directions, so its values run about four times a single-direction entropy; the classifier is unaffected by that scale.</p>
 </details>
 
 <h3 id="context">Context and height</h3>
@@ -186,7 +186,7 @@
 </div>
 
 <h2 id="dinov2"><span class="num">5.4</span>Appearance with DINOv2 and DINOv3</h2>
-<p>The 24 features describe each object on its own, and at this scale an object is about the size of part of a crop bed. Some cover types are defined by their <em>surroundings</em> and <em>pattern</em> instead: two crops can be equally green and equally low, but one grows in regular rows and the other does not, and a grass strip looks like a crop leaf in close-up. To capture that, Lite Classify adds a learned description of what each object and its neighbourhood look like.</p>
+<p>The 24 features describe each object on its own, and at this scale an object is about the size of part of a crop bed. Some cover types are defined by their <em>surroundings</em> and <em>pattern</em> instead: two crops can be equally green and equally low, but one grows in regular rows and the other does not, and a grass strip looks like a crop leaf in close-up. To capture that, Lite Classify adds a learned description of what each object and its neighborhood look like.</p>
 <p><strong>DINOv2</strong> (Meta AI, 2023) is a <strong>vision transformer</strong> trained on 142 million images <em>without labels</em>, by learning to give matching descriptions to different crops of the same picture. Lite Classify uses its small version, ViT-S/14, as a frozen <strong>feature extractor</strong>: it never trains it, fine-tunes it, or uses it to classify.</p>
 <figure class="wide">
 <svg viewBox="0 0 1060 250" role="img" aria-label="Each object's 5 m and 10 m patches pass through DINOv2 to 384 numbers, reduced by PCA for Discover and for the classifier" style="width:100%;height:auto;font-family:'Public Sans',sans-serif">
@@ -205,7 +205,7 @@
   </g>
   <g font-size="12.5" fill="#44504a">
     <text x="22" y="56" font-weight="700" font-size="15" fill="#17201c" font-family="Archivo, sans-serif">1 · Two patches</text>
-    <text x="22" y="80">Square crops centred</text><text x="22" y="97">on each object:</text>
+    <text x="22" y="80">Square crops centered</text><text x="22" y="97">on each object:</text>
     <rect x="44" y="114" width="40" height="40" fill="#cfe3c4" stroke="#1b5e20"/><rect x="34" y="104" width="60" height="60" fill="none" stroke="#1b5e20" stroke-dasharray="4 3"/>
     <text x="104" y="130">5 m: the object</text><text x="104" y="147">10 m: its setting</text>
     <text x="22" y="192">resized to 224 × 224 px</text>
@@ -229,9 +229,9 @@
 <figcaption>How an object gets its appearance description. Lite Classify computes it once per segmentation and keeps it in the workspace.</figcaption>
 </figure>
 <ul>
-  <li><strong>Two patch sizes, on purpose.</strong> The 5 m patch describes the object and its edge; the 10 m patch describes the stand pattern around it. Both are cut from the orthomosaic on the working grid, centred on the object.</li>
-  <li><strong>Why a transformer and not hand-made texture.</strong> GLCM texture counts neighbouring pixel pairs inside one object. Self-attention relates every part of the patch to every other part, so it captures arrangement: rows, spacing, crown shape, how an object sits among its neighbours.</li>
-  <li><strong>Why it needs no labels.</strong> Because DINOv2 learned from unlabelled images, its descriptions are general: they transfer to aerial scenes it never saw, without retraining. Your labels are only needed later, by the Random Forest.</li>
+  <li><strong>Two patch sizes, on purpose.</strong> The 5 m patch describes the object and its edge; the 10 m patch describes the stand pattern around it. Both are cut from the orthomosaic on the working grid, centered on the object.</li>
+  <li><strong>Why a transformer and not hand-made texture.</strong> GLCM texture counts neighboring pixel pairs inside one object. Self-attention relates every part of the patch to every other part, so it captures arrangement: rows, spacing, crown shape, how an object sits among its neighbors.</li>
+  <li><strong>Why it needs no labels.</strong> Because DINOv2 learned from unlabeled images, its descriptions are general: they transfer to aerial scenes it never saw, without retraining. Your labels are only needed later, by the Random Forest.</li>
   <li><strong>Where it pays off.</strong> In the worked example, the two crops are told apart mainly by pattern, which is what these appearance components carry; the separability check shows which features lead each pair (<a href="#separability">5.7</a>).</li>
 </ul>
 <div class="note"><p><strong>Is it a CNN?</strong> No. A convolutional neural network (CNN) builds its picture from many layers of small sliding filters. DINOv2 ViT-S/14 is a vision transformer: its one convolution layer only cuts the patch into 14 × 14 px tiles (about 1% of its weights), and everything after that is attention. "Deep learning features" is accurate; "CNN" is not.</p></div>
@@ -243,21 +243,21 @@
 <p><strong>DINOv3</strong> (Meta AI, 2025) is the next generation of the same idea, trained on about 1.7 billion images. Lite Classify can use its small model, <strong>ViT-S+/16</strong>, in place of DINOv2 for both Discover and the classifier. Everything in the diagram above stays the same except step 2: the 224 px patch is cut into 16 px tiles (a 14 × 14 grid), and the summary is still 384 numbers per patch.</p>
 <ul>
   <li><strong>What changes in practice.</strong> DINOv3 was trained to keep its tile descriptions sharp and stable over long training, which tends to give cleaner groups of look-alike objects. On the worked example, its groups of crops, beds and grass followed the field layout more closely than DINOv2's.</li>
-  <li><strong>Why it is optional.</strong> DINOv3 is released under Meta's own DINOv3 licence, not Apache 2.0, so Lite Classify never bundles or downloads it. You request the weights from Meta and point the app at the file (<a href="workflow.html#find">Part C, 8.1</a>). The app checks that it is the ViT-S+/16 file and that its checksum matches its name.</li>
+  <li><strong>Why it is optional.</strong> DINOv3 is released under Meta's own DINOv3 license, not Apache 2.0, so Lite Classify never bundles or downloads it. You request the weights from Meta and point the app at the file (<a href="workflow.html#find">Part C, 8.1</a>). The app checks that it is the ViT-S+/16 file and that its checksum matches its name.</li>
   <li><strong>One backbone per workspace.</strong> The cached appearance descriptions record which backbone made them. Switching backbones means computing them again; Find Groups asks before it does, and the classifier's appearance features follow the workspace's backbone.</li>
 </ul>
 
 <h2 id="discover"><span class="num">5.5</span>Discovering classes</h2>
-<p>A supervised map assumes you already know which classes the scene contains and can recognise each one. That is often where mapping goes wrong: the obvious list (trees, grass, bare, buildings) is easy to label but coarse, and the categories that matter may not be visible at a glance. <strong>Discover Classes</strong> turns this around: the machine proposes groups of look-alike objects, and you supply the names.</p>
+<p>A supervised map assumes you already know which classes the scene contains and can recognize each one. That is often where mapping goes wrong: the obvious list (trees, grass, bare, buildings) is easy to label but coarse, and the categories that matter may not be visible at a glance. <strong>Discover Classes</strong> turns this around: the machine proposes groups of look-alike objects, and you supply the names.</p>
 <ol class="steps">
-  <li><strong>Describe.</strong> Each object gets its DINOv2 appearance (32 components per patch size) and its standardised classifier features. Each block is scaled to equal total weight, so the many appearance numbers do not drown out colour, texture and height.</li>
+  <li><strong>Describe.</strong> Each object gets its DINOv2 appearance (32 components per patch size) and its standardized classifier features. Each block is scaled to equal total weight, so the many appearance numbers do not drown out color, texture and height.</li>
   <li><strong>Over-cluster.</strong> k-means splits the objects into more groups than you expect classes. Too fine is cheap to fix (merge two groups in one click); a group that mixes two cover types has to be split, which is harder. Segments at the image edge can be left out.</li>
   <li><strong>Curate.</strong> You review each group's tiles and act on it: name it (which creates a class), merge it, split it by appearance, height or brightness, move single tiles, or ignore it.</li>
-  <li><strong>Hand over.</strong> The typical segments of the named groups become training samples in Tab 3. The Random Forest then generalises from them; groups never become the map directly, because one mis-grouped object would go straight into the map with nothing to correct it.</li>
+  <li><strong>Hand over.</strong> The typical segments of the named groups become training samples in Tab 3. The Random Forest then generalizes from them; groups never become the map directly, because one mis-grouped object would go straight into the map with nothing to correct it.</li>
 </ol>
 <div class="strip c2">
-  <figure><img src="img/disc_groups_scene.jpg" alt="The survey coloured by Discover group"><figcaption><b>The groups, scene-wide</b> <span data-d="discover.requested"></span> requested, <span data-d="discover.groups"></span> after splitting; <span data-d="discover.named"></span> were named.</figcaption></figure>
-  <figure><img src="img/disc_groups_crop.jpg" alt="Group colours over the feature-explorer patch"><figcaption><b>Close-up</b> The same patch as the feature explorer. Groups follow cover type and pattern, not just colour.</figcaption></figure>
+  <figure><img src="img/disc_groups_scene.jpg" alt="The survey colored by Discover group"><figcaption><b>The groups, scene-wide</b> <span data-d="discover.requested"></span> requested, <span data-d="discover.groups"></span> after splitting; <span data-d="discover.named"></span> were named.</figcaption></figure>
+  <figure><img src="img/disc_groups_crop.jpg" alt="Group colors over the feature-explorer patch"><figcaption><b>Close-up</b> The same patch as the feature explorer. Groups follow cover type and pattern, not just color.</figcaption></figure>
 </div>
 <div class="chip-strip"><img src="img/disc_chips_crop1.jpg" alt="Eight tiles from a group named Crop 1"><p><b>A group named Crop 1:</b> one crop's regular rows.</p></div>
 <div class="chip-strip"><img src="img/disc_chips_crop2.jpg" alt="Eight tiles from a group named Crop 2"><p><b>A group named Crop 2:</b> taller, broad-leaved plants in a looser pattern.</p></div>
@@ -274,7 +274,7 @@
   <g font-size="12.5" fill="#44504a">
     <rect x="8" y="52" width="190" height="200" rx="10" fill="#fff" stroke="#44504a"/>
     <text x="22" y="78" font-weight="700" fill="#17201c" font-family="Archivo, sans-serif" font-size="15">Training objects</text>
-    <text x="22" y="98">your labelled examples,</text><text x="22" y="114">each a row of 44 numbers</text>
+    <text x="22" y="98">your labeled examples,</text><text x="22" y="114">each a row of 44 numbers</text>
     <g><rect x="22" y="132" width="10" height="10" rx="2" fill="#1b5e20"/><rect x="38" y="132" width="132" height="10" rx="2" fill="#eef3ef"/></g>
     <g><rect x="22" y="150" width="10" height="10" rx="2" fill="#c0ca33"/><rect x="38" y="150" width="132" height="10" rx="2" fill="#eef3ef"/></g>
     <g><rect x="22" y="168" width="10" height="10" rx="2" fill="#9ccc65"/><rect x="38" y="168" width="132" height="10" rx="2" fill="#eef3ef"/></g>
@@ -305,10 +305,10 @@
   <text x="425" y="280" text-anchor="middle" font-size="12" fill="#76817b">the questions inside each tree are learned from the data; those shown are examples</text>
 </svg>
 </figure>
-<p>Why this and not hand-written rules such as "brightness below 50 means gap"? Rules are clear but brittle: a change in light breaks them, and they do not scale to 44 features and nine classes. A Random Forest learns the combinations for you. Training each tree on a random resample of your examples, with a random subset of features at each split, keeps it from memorising noise. It tolerates correlated features, needs no scaling, works with a few hundred examples, and retrains in seconds. The vote shares also tell Lite Classify which objects the model is least sure about, which is how <span class="ui">What to Label Next</span> picks its suggestions.</p>
+<p>Why this and not hand-written rules such as "brightness below 50 means gap"? Rules are clear but brittle: a change in light breaks them, and they do not scale to 44 features and nine classes. A Random Forest learns the combinations for you. Training each tree on a random resample of your examples, with a random subset of features at each split, keeps it from memorizing noise. It tolerates correlated features, needs no scaling, works with a few hundred examples, and retrains in seconds. The vote shares also tell Lite Classify which objects the model is least sure about, which is how <span class="ui">What to Label Next</span> picks its suggestions.</p>
 
 <h2 id="separability"><span class="num">5.7</span>Class separability</h2>
-<p>Before you invest in labelling and checking, <span class="ui">Check Class Separability</span> reports whether your training samples can support the class list. For every pair of classes it computes the <strong>Jeffries–Matusita (JM) distance</strong> from the labelled objects: 0 means the two are identical in feature space, 2 means completely distinct (1.9 or more good, 1.7–1.9 fair, below 1.7 poor). The score is cross-validated: each pair is separated along the best direction found on part of its samples and scored on the rest. With dozens of features and a few hundred samples, the classic full-dimensional JM (used up to v1.1) reaches 2 for almost any pair, even a class split against itself, so it cannot point out a weak pair; the cross-validated score can, and errs on the cautious side. It also ranks, for each pair, which single features separate it best, and says so in a sentence.</p>
+<p>Before you invest in labeling and checking, <span class="ui">Check Class Separability</span> reports whether your training samples can support the class list. For every pair of classes it computes the <strong>Jeffries–Matusita (JM) distance</strong> from the labeled objects: 0 means the two are identical in feature space, 2 means completely distinct (1.9 or more good, 1.7–1.9 fair, below 1.7 poor). The score is cross-validated: each pair is separated along the best direction found on part of its samples and scored on the rest. With dozens of features and a few hundred samples, the classic full-dimensional JM (used up to v1.1) reaches 2 for almost any pair, even a class split against itself, so it cannot point out a weak pair; the cross-validated score can, and errs on the cautious side. It also ranks, for each pair, which single features separate it best, and says so in a sentence.</p>
 <figure>
   <img src="img/separability_table.jpg" alt="The pairwise JM table and the closest pairs for the worked example's nine classes">
   <figcaption><b>The worked example's separability.</b> The pairwise table and the closest pairs on 44 features. The closest are Bare vs. Road and Bare vs. Grass (about 1.8), then Crop 2 vs. Grass (1.98); the rest round to 2.00.</figcaption>
@@ -337,7 +337,7 @@
 
 <div class="demo">
   <p class="tagline">Simulated from the worked example · not a recorded history</p>
-  <p>The workspace keeps only its final training set, not the order it was built in. To show how accuracy grows round by round, we <strong>replayed the retraining loop</strong> from those real labels. Round 1 trains on <span data-d="simulation.start_per_class"></span> randomly chosen objects per class. Each later round adds up to <span data-d="simulation.add_per_class"></span> objects per class that the current model gets wrong, drawn from the workspace's own <span data-d="training.total" data-fmt="int"></span> labelled objects, which is what you do after inspecting a run. Every round is scored as area-weighted overall accuracy on the <span data-d="final.n"></span> stratified reference points. The replay was repeated from <span data-d="simulation.seeds"></span> random starts.</p>
+  <p>The workspace keeps only its final training set, not the order it was built in. To show how accuracy grows round by round, we <strong>replayed the retraining loop</strong> from those real labels. Round 1 trains on <span data-d="simulation.start_per_class"></span> randomly chosen objects per class. Each later round adds up to <span data-d="simulation.add_per_class"></span> objects per class that the current model gets wrong, drawn from the workspace's own <span data-d="training.total" data-fmt="int"></span> labeled objects, which is what you do after inspecting a run. Every round is scored as area-weighted overall accuracy on the <span data-d="final.n"></span> stratified reference points. The replay was repeated from <span data-d="simulation.seeds"></span> random starts.</p>
 </div>
 <div class="panel">
   <p class="chart-title">Overall accuracy by retraining round</p>
@@ -376,8 +376,8 @@
 <p>An object-based map is only as fine as its objects. In row crops, a strip of grass between two bare beds can be a few tens of centimetres wide, narrower than any object, so it is absorbed into the bare object around it and the map shows bare soil where a reference point finds grass. Making the objects smaller only helps up to a point, and costs time and memory on large images.</p>
 <p>The greenness refinement keeps the objects and adds one step after classification. The objects decide what kind of land an area is; for two classes you choose (typically grass and bare soil), each pixel then decides which of the two it is by its greenness. Every other class stays exactly as the objects decided.</p>
 <ul>
-  <li><strong>The measure.</strong> Greenness is the <em>excess green index</em>, ExG = 2g − r − b on colours scaled to sum to 1, the same index as the <code>exg_mean</code> feature. It is averaged over a small square window (3 × 3 pixels by default) so single pixels do not flicker.</li>
-  <li><strong>The cutoff.</strong> Set from your own training samples: the ExG value that best separates the samples of the two classes. In the worked example it is <span data-d="greenness.cutoff" data-fmt="f3"></span>. Dying grass keeps a faint green tinge that ExG picks up even where the colour looks like soil.</li>
+  <li><strong>The measure.</strong> Greenness is the <em>excess green index</em>, ExG = 2g − r − b on colors scaled to sum to 1, the same index as the <code>exg_mean</code> feature. It is averaged over a small square window (3 × 3 pixels by default) so single pixels do not flicker.</li>
+  <li><strong>The cutoff.</strong> Set from your own training samples: the ExG value that best separates the samples of the two classes. In the worked example it is <span data-d="greenness.cutoff" data-fmt="f3"></span>. Dying grass keeps a faint green tinge that ExG picks up even where the color looks like soil.</li>
   <li><strong>Two modes.</strong> In both, pixels of the other class that read green become the green class one by one, which is what brings out thin strips. They differ in the other direction. <em>Every pixel, both ways</em> turns every grass pixel below the cutoff to bare, giving the sharpest edges but punching holes in patchy grass. <em>Keep green segments whole</em> (the default) turns a grass object to bare only as a whole, when under a quarter of its pixels read green, so patchy or dying grass stays solid.</li>
 </ul>
 <figure class="wide">
@@ -386,8 +386,8 @@
 </figure>
 <p>On the worked example, the refinement raised overall accuracy at the reference points from <span data-d="greenness.oa_before" data-fmt="pct"></span> to <span data-d="greenness.oa_after" data-fmt="pct"></span>. Two cautions. The map is no longer purely object-based for those two classes. And because greenness is averaged over a window, strips come out somewhat wider than they are, so treat the green class's area with care in row crops.</p>
 
-<h2 id="sieve"><span class="num">5.10</span>Generalisation</h2>
-<p>Even a good map has isolated objects labelled differently from everything around them. The <strong>sieve</strong> removes connected patches of one class smaller than a pixel threshold and hands them to the surrounding class. This sets a <strong>minimum mapping unit</strong> without blurring real boundaries, because it only ever moves whole small patches.</p>
+<h2 id="sieve"><span class="num">5.10</span>Generalization</h2>
+<p>Even a good map has isolated objects labeled differently from everything around them. The <strong>sieve</strong> removes connected patches of one class smaller than a pixel threshold and hands them to the surrounding class. This sets a <strong>minimum mapping unit</strong> without blurring real boundaries, because it only ever moves whole small patches.</p>
 <div class="compare" data-label="Compare no sieve with a 4,000-pixel sieve">
   <img src="img/sieve_0.png" alt="Classification with no sieve">
   <div class="top"><img src="img/sieve_4000.png" alt="Classification after a 4,000-pixel sieve"></div>
@@ -403,7 +403,7 @@
 <p>A map is only as useful as your knowledge of how wrong it is. Lite Classify follows standard practice for thematic maps (Congalton and Green; Olofsson et al. 2014):</p>
 <ul>
   <li><strong>A probability sample.</strong> Points are placed at random, by a design you choose, so every part of the map has a known chance of being checked. Training objects are kept out.</li>
-  <li><strong>Blind labelling.</strong> You label each point on the raw image, with the classification hidden, so the model's answer cannot sway you.</li>
+  <li><strong>Blind labeling.</strong> You label each point on the raw image, with the classification hidden, so the model's answer cannot sway you.</li>
   <li><strong>An error matrix.</strong> Rows are what the map says; columns are what the reference says. The diagonal holds agreements.</li>
 </ul>
 <div class="table-wrap"><table>
@@ -414,7 +414,7 @@
     <tr><td><strong>Producer's accuracy</strong></td><td>Of the real Grass, how much did the map find? (completeness; 1 − omission error)</td><td>Diagonal ÷ column total</td></tr>
   </tbody>
 </table></div>
-<p>Kappa is left out on purpose; current guidance favours these three measures.</p>
+<p>Kappa is left out on purpose; current guidance favors these three measures.</p>
 
 <h3>Simple random or stratified?</h3>
 <div class="table-wrap"><table>

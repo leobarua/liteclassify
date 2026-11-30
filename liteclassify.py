@@ -92,7 +92,7 @@ def splash_pixmap(dpr=2.0, name=None):
     p.restore()
 
     # version, right
-    # version, right: a small "v" before large digits, right-aligned, centred on the logo
+    # version, right: a small "v" before large digits, right-aligned, centered on the logo
     big, small = _font(148, QFont.Black), _font(68, QFont.Black)
     fb, fs = QFontMetricsF(big), QFontMetricsF(small)
     right = SPLASH_W - m - inset - pull
@@ -174,7 +174,7 @@ def selftest(ortho, dsm=None, report=None):
         step("vectorize", e.vectorize_segments)
         step("features", e.compute_all_features_parallel)
         step("adjacency", e.build_adjacency_graph)
-        step("neighbours", e.compute_neighbor_relative_features)
+        step("neighbors", e.compute_neighbor_relative_features)
         if dsm:
             step("height_above_ground", e.compute_height_features)
         deep = step("dinov2", lambda: od.compute_deep_features(e.original_ortho_data, e.segmented_image,

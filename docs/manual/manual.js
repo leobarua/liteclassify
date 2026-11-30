@@ -1,9 +1,9 @@
-/* Lite Classify manual: shared page behaviour. Numbers come from manual_data.js
+/* Lite Classify manual: shared page behavior. Numbers come from manual_data.js
    (window.MANUAL_DATA), written by tools/build_figures.py. */
 (function () {
   "use strict";
   var D = window.MANUAL_DATA || {};
-  // Class names and colours in the order of the workspace's class list (raster values 1..n)
+  // Class names and colors in the order of the workspace's class list (raster values 1..n)
   var CLASSES = D.classes || [
     ["Natural canopy", "#1b5e20"], ["Agricultural", "#c0ca33"], ["Grass", "#9ccc65"],
     ["Bare soil", "#8d6e63"], ["Solid waste", "#bdbdbd"], ["Built-up", "#d32f2f"], ["Stream", "#1e88e5"]
@@ -108,25 +108,25 @@
       exg_mean: ["Excess Green (ExG)", "2g − r − b on chromatic coordinates. Strongly positive for green vegetation, near zero for soil, roads and roofs."],
       vari_mean: ["VARI", "(G − R) / (G + R − B). Tracks the green fraction while damping illumination differences."],
       ngrdi_mean: ["NGRDI", "(G − R) / (G + R). The visible-band stand-in for NDVI."],
-      contrast: ["GLCM contrast", "How much neighbouring pixels differ in grey level. High on canopy, low on smooth roofs and road."],
-      homogeneity: ["GLCM homogeneity", "How close neighbouring grey levels are. The near-opposite of contrast."],
+      contrast: ["GLCM contrast", "How much neighboring pixels differ in gray level. High on canopy, low on smooth roofs and road."],
+      homogeneity: ["GLCM homogeneity", "How close neighboring gray levels are. The near-opposite of contrast."],
       energy: ["GLCM energy", "Orderliness of the texture (angular second moment). Uniform surfaces score high."],
       entropy: ["GLCM entropy", "Disorder of the texture. Complex canopy scores high."],
       area: ["Area", "Object size in m². SLIC keeps sizes similar, so area varies most where objects were merged or clipped by edges."],
-      perimeter: ["Perimeter", "Outline length in metres."],
+      perimeter: ["Perimeter", "Outline length in meters."],
       circularity: ["Circularity", "4πA / P². 1 is a disc; ragged or long outlines score low."],
       convexity: ["Convexity", "Area / convex-hull area. Below 1 when the outline has bays and notches."],
-      brightness_rel_neighbors: ["Brightness vs neighbours", "Own brightness minus the mean of the touching objects. Blue = darker than its surroundings."],
-      dsm_mean: ["Mean height", "Mean DSM value in metres above the datum. Follows the terrain as well as the objects on it."],
+      brightness_rel_neighbors: ["Brightness vs neighbors", "Own brightness minus the mean of the touching objects. Blue = darker than its surroundings."],
+      dsm_mean: ["Mean height", "Mean DSM value in meters above the datum. Follows the terrain as well as the objects on it."],
       dsm_std: ["Height variation", "Standard deviation of the DSM inside the object. High on crowns and roof edges."],
       slope_mean: ["Mean slope", "Mean surface slope in degrees, from the DSM gradient. Steep on crown sides and roof planes."],
-      dsm_rel_neighbors: ["Height vs neighbours", "Own mean height minus the mean of the touching objects. Red = higher than its surroundings, such as tree crowns beside a road."],
+      dsm_rel_neighbors: ["Height vs neighbors", "Own mean height minus the mean of the touching objects. Red = higher than its surroundings, such as tree crowns beside a road."],
       hag_mean: ["Height above ground", "Mean height above a ground surface estimated from the DSM itself (a 40 m opening). Tall canopy and roofs stand out on any slope; grass, roads and bare ground sit near zero."],
       deep_5m_pc1: ["Appearance, 5 m · PC1", "First principal component of the DINOv2 description of a 5 m patch around the object: what the object and its edge look like."],
       deep_10m_pc1: ["Appearance, 10 m · PC1", "First principal component of the DINOv2 description of a 10 m patch: the pattern around the object. Here it lights up the regular crowns of the agroforestry stand."]
     };
     var GROUPS = [
-      ["Colour", ["r_mean", "g_mean", "b_mean", "r_std", "g_std", "b_std", "brightness_mean"]],
+      ["Color", ["r_mean", "g_mean", "b_mean", "r_std", "g_std", "b_std", "brightness_mean"]],
       ["Vegetation indices", ["exg_mean", "vari_mean", "ngrdi_mean"]],
       ["Texture (GLCM)", ["contrast", "homogeneity", "energy", "entropy"]],
       ["Shape", ["area", "perimeter", "circularity", "convexity"]],
@@ -157,7 +157,7 @@
     function show(f) {
       Object.keys(buttons).forEach(function (k) { buttons[k].setAttribute("aria-pressed", String(k === f)); });
       var m = (D.feature_maps || {})[f] || {};
-      var pix = PIX[f] ? '<div><img src="img/feat/pixel_' + PIX[f] + '.jpg" alt="Per-pixel ' + FEATS[f][0] + ' over the same area"><div class="lab">Per pixel, before averaging</div></div>' : '<div><img src="img/view_raw.jpg" alt="The same area in true colour"><div class="lab">True colour</div></div>';
+      var pix = PIX[f] ? '<div><img src="img/feat/pixel_' + PIX[f] + '.jpg" alt="Per-pixel ' + FEATS[f][0] + ' over the same area"><div class="lab">Per pixel, before averaging</div></div>' : '<div><img src="img/view_raw.jpg" alt="The same area in true color"><div class="lab">True color</div></div>';
       view.innerHTML =
         '<div class="fx-imgs"><div><img src="img/feat/' + f + '.jpg" alt="' + FEATS[f][0] + ' per object"><div class="lab">Per object (the value the classifier sees)</div></div>' + pix + '</div>' +
         '<div class="fx-bar" style="background:' + (CMAPS[m.cmap] || CMAPS.viridis) + '"></div>' +
@@ -299,7 +299,7 @@
     svg2.appendChild(s("circle", { cx: L2, cy: 10, r: 5.5, fill: "#fff", stroke: "#17201c", "stroke-width": 1.5 }));
     svg2.appendChild(s("text", { x: L2 + 10, y: 14, "font-size": 12.5, fill: "#44504a", "font-family": "Public Sans, sans-serif" }, "Simulated round 1 (mean)"));
     svg2.appendChild(s("circle", { cx: L2 + 200, cy: 10, r: 7, fill: "#44504a" }));
-    svg2.appendChild(s("text", { x: L2 + 212, y: 14, "font-size": 12.5, fill: "#44504a", "font-family": "Public Sans, sans-serif" }, "Your final model (class colour)"));
+    svg2.appendChild(s("text", { x: L2 + 212, y: 14, "font-size": 12.5, fill: "#44504a", "font-family": "Public Sans, sans-serif" }, "Your final model (class color)"));
     PA.appendChild(svg2);
     tt2 = tipper(PA);
   }
@@ -311,7 +311,7 @@
       SV.innerHTML += '<tr><td class="num">' + fmt(r.mmu_px, "int") + '</td><td class="num">' + fmt(r.mmu_m2, "f1") + '</td><td class="num">' + fmt(r.changed_px, "pct") + '</td><td class="num">' + fmt(r.oa, "pct") + "</td></tr>";
     });
   }
-  /* ---- galleries: one large image and a strip of thumbnails (or labelled chips).
+  /* ---- galleries: one large image and a strip of thumbnails (or labeled chips).
      Markup: <div class="gallery"><figure class="g-main"><img><figcaption></figcaption></figure>
      <div class="g-thumbs"><button data-src data-alt data-cap [data-thumb] [data-start]>label</button>…</div></div>
      A .gallery with data-sep is filled from D.separability.pairs. */

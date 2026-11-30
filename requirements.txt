@@ -32,6 +32,11 @@ PySide6==6.11.1
 # Memory checks before load / resample / segmentation
 psutil==7.2.2
 
+# Field Labelling: the small web server helpers' phones connect to, and its QR code
+flask==3.1.2
+waitress==3.0.2
+segno==1.6.6
+
 # GPU acceleration (optional at runtime)
 torch==2.6.0+cu124
 torchvision==0.21.0+cu124

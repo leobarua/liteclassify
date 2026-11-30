@@ -157,14 +157,14 @@ class OdmJobWorker(QObject):
         try:
             self.client.remove(self.job["project"], self.job["task"], wait_s=REMOVE_WAIT_S)
         except odm.WebODMError as e:
-            return self.failed.emit(f"Cancelled, but {e}")
+            return self.failed.emit(f"Canceled, but {e}")
         self.cancelled.emit()
 
 
 class PhotoMapView(QGraphicsView):
     """ Photo positions (dots, joined in capture order) on a plain background, or over the
     loaded orthomosaic, with rectangle or polygon drawing of an area of interest.
-    Map coordinates are metres east/north; the scene flips y. """
+    Map coordinates are meters east/north; the scene flips y. """
     aoi_changed = Signal(list)            # [(x, y), ...] map coordinates; [] = none
 
     def __init__(self, parent=None):
@@ -542,7 +542,7 @@ class OdmWindow(QDialog):
             self.out_edit.setText(folder.rstrip("/\\") + "_webodm")
 
     def _load_positions(self):
-        """ Photo GPS positions for the area map (projected to UTM, metres). """
+        """ Photo GPS positions for the area map (projected to UTM, meters). """
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             pos = odm.photo_positions(odm.list_images(self.photos_edit.text().strip()))
@@ -815,7 +815,7 @@ class OdmWindow(QDialog):
                                 f"Stop this job (running {el:.1f} h) and remove it from WebODM?") != QMessageBox.Yes:
             return
         self.cancel_btn.setEnabled(False)
-        self.cancel_btn.setText("Cancelling…")
+        self.cancel_btn.setText("Canceling…")
         self.worker.request_cancel()
 
     def _end(self, text):
@@ -849,7 +849,7 @@ class OdmWindow(QDialog):
     def _on_cancelled(self):
         _save_job(None)
         self.progress.setValue(0)
-        self._end("Cancelled; the job was removed from WebODM.")
+        self._end("Canceled; the job was removed from WebODM.")
 
     def _cleanup_thread(self):
         self.thread.deleteLater()

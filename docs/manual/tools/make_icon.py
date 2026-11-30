@@ -26,7 +26,7 @@ HEX = 62           # hex cell radius (master px)
 
 
 def body_mask():
-    """The drone's four-pointed body, lifted from the source by colour + opening."""
+    """The drone's four-pointed body, lifted from the source by color + opening."""
     im = np.array(Image.open(SRC).convert("RGB").resize((M, M), Image.LANCZOS)).astype(int)
     white = np.minimum(im[..., 1], im[..., 2]) > 200
     o = opening(white, disk(6))

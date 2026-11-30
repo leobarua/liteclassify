@@ -504,7 +504,7 @@ def stage_from_lines(lines, current=None):
 
 def check_outputs(ortho_path, dsm_path, gsd_cm=None, console_lines=()):
     """ Problems with the downloaded files, as a list of messages (empty = fine): the DSM
-    must be one float band (not the coloured preview), and the ortho should be at the
+    must be one float band (not the colored preview), and the ortho should be at the
     requested resolution (ODM caps it when the photos were resized). """
     import rasterio
     problems = []

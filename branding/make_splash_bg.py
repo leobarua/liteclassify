@@ -15,7 +15,7 @@ from scipy.spatial import cKDTree
 W, H = 1520, 780          # 2x the 760 x 390 splash
 CELL = 30                 # pixel squares, 15 px on screen
 BG = np.array([16, 23, 20], float)
-# class colours, muted so white text stays readable on top
+# class colors, muted so white text stays readable on top
 PALETTE = np.array([[27, 94, 32], [158, 167, 46], [124, 170, 80], [141, 110, 99],
                     [183, 72, 64], [40, 120, 190]], float)
 
@@ -29,7 +29,7 @@ def main(seed=7):
     rng = np.random.default_rng(seed)
     # one underlying "landscape" both layers describe
     land = 0.65 * smooth_field(rng, (H, W), 70) + 0.35 * smooth_field(rng, (H, W), 22)
-    # classes follow a smoother version, so neighbouring segments share a class and
+    # classes follow a smoother version, so neighboring segments share a class and
     # the right side reads as a classified map, not a patchwork
     cover = ndimage.gaussian_filter(land, 45)
 
@@ -54,8 +54,8 @@ def main(seed=7):
     mean = ndimage.mean(cover, lab, np.arange(len(seeds)))
     cls = np.digitize(mean, np.quantile(mean, [0.24, 0.48, 0.68, 0.82, 0.93]))
     cmap = cls[lab]
-    # grayscale: each class a grey tone (the palette's luminance), so the background stays
-    # quiet behind the coloured logo and text
+    # grayscale: each class a gray tone (the palette's luminance), so the background stays
+    # quiet behind the colored logo and text
     lum = PALETTE @ np.array([0.299, 0.587, 0.114])
     tones = 40 + (lum - lum.min()) / (lum.max() - lum.min()) * 110
     seg = np.repeat(tones[cmap][..., None], 3, axis=2) * 0.62 + BG * 0.38
@@ -84,7 +84,7 @@ def main(seed=7):
     # translucent: the whole layer at OPACITY over the plain dark base
     OPACITY = 0.55
     img = BG + (img - BG) * OPACITY
-    img = img.mean(axis=2, keepdims=True).repeat(3, axis=2) * 0.85 + img * 0.15   # neutral grey, a hint of the base tint
+    img = img.mean(axis=2, keepdims=True).repeat(3, axis=2) * 0.85 + img * 0.15   # neutral gray, a hint of the base tint
 
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "splash_bg.png")
     Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(out, optimize=True)

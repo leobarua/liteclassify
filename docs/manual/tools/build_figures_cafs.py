@@ -626,7 +626,7 @@ def main():
     save(after, "merge_after.jpg", size=(720, 540))
     DATA["merge"] = {"pieces": len(best), "area_m2": float(df.loc[list(best), "area"].sum())}
 
-    # ---------- preparation: resolutions, colour correction ----------
+    # ---------- preparation: resolutions, color correction ----------
     with rasterio.open(P.ortho_path()) as src:
         n = int(round(30 / native_px)); m_ = int(round(22 / native_px))
         r, c = src.index(*rasterio.transform.xy(tr, *RES_AT))

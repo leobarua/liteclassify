@@ -346,7 +346,7 @@ class InteractivePhotoViewer(QGraphicsView):
 
     # --- shared view ---------------------------------------------------------------
     def view_state(self):
-        """ (centre x, centre y in grid pixels, scale = screen px per grid px, grid size),
+        """ (center x, center y in grid pixels, scale = screen px per grid px, grid size),
         or None without an image. """
         if self._pixmap_item.pixmap().isNull() or self.viewport().width() <= 0:
             return None
@@ -354,7 +354,7 @@ class InteractivePhotoViewer(QGraphicsView):
         return (c.x(), c.y(), self.transform().m11(), tuple(self.base_size()))
 
     def set_view_state(self, state):
-        """ Shows the same centre and scale as another viewer of the same grid. """
+        """ Shows the same center and scale as another viewer of the same grid. """
         if not state or self._pixmap_item.pixmap().isNull() or tuple(self.base_size()) != tuple(state[3]):
             return False
         x, y, s, _ = state
@@ -638,7 +638,7 @@ class InteractivePhotoViewer(QGraphicsView):
 
 # --- Pill-shaped checkable switch ---
 class ElidedInfoLabel(QWidget):
-    """ Right-aligned lines of small grey text that shorten with "…" when space runs out,
+    """ Right-aligned lines of small gray text that shorten with "…" when space runs out,
     and never ask for more width than they get (the map bar's image info and cursor line). """
 
     def __init__(self, parent=None):
@@ -791,7 +791,7 @@ def render_confusion_matrix_image(result, class_colors, scale=2):
     rows = map, columns = reference, a Total column/row, User's accuracy down the right,
     Producer's accuracy along the bottom, and overall accuracy in the corner. Returns a
     QImage at `scale`x the logical size so it stays sharp when dropped into a report.
-    class_colors maps class name -> QColor (an "Unclassified" row gets neutral grey). """
+    class_colors maps class name -> QColor (an "Unclassified" row gets neutral gray). """
     matrix = result['matrix']
     cols = list(matrix.columns)
     rows = list(matrix.index)
@@ -848,6 +848,9 @@ def render_confusion_matrix_image(result, class_colors, scale=2):
     if 'expert_visual' in sources:
         note += (" 'expert_visual' points come from independent visual interpretation of the "
                  "orthomosaic, not field verification.")
+    if 'field_labelling' in sources:
+        note += (" 'field_labelling' points were labeled blind by helpers (Field Labeling), also "
+                 "from the orthomosaic.")
     if strat is not None:
         note += (" Stratified random sample (strata = map classes): cells are point counts; user's, "
                  "producer's and overall accuracy are area-weighted estimates with 95% confidence "
@@ -974,14 +977,14 @@ FEATURE_LABELS = {
 
 # Plain-language names, for the sentences in the separability figure.
 PLAIN_LABELS = {
-    'r_mean': "redness", 'r_std': "variation in red", 'g_mean': "greenness of colour", 'g_std': "variation in green",
+    'r_mean': "redness", 'r_std': "variation in red", 'g_mean': "greenness of color", 'g_std': "variation in green",
     'b_mean': "blueness", 'b_std': "variation in blue", 'area': "size", 'perimeter': "outline length",
     'circularity': "roundness", 'convexity': "shape regularity", 'contrast': "texture contrast",
     'homogeneity': "texture smoothness", 'entropy': "texture complexity", 'energy': "texture uniformity",
     'exg_mean': "greenness (ExG)", 'vari_mean': "greenness (VARI)", 'ngrdi_mean': "greenness (NGRDI)",
-    'brightness_mean': "brightness", 'brightness_rel_neighbors': "brightness compared with neighbours",
+    'brightness_mean': "brightness", 'brightness_rel_neighbors': "brightness compared with neighbors",
     'dsm_mean': "height", 'dsm_std': "height variation", 'slope_mean': "slope",
-    'dsm_rel_neighbors': "height compared with neighbours",
+    'dsm_rel_neighbors': "height compared with neighbors",
     'hag_mean': "height above ground",
 }
 
@@ -1018,7 +1021,7 @@ def _jm_fill(v):
 
 def render_separability_image(result, class_colors, focus_pair=None, scale=2):
     """ Draws ObiaEngine.compute_class_separability as one figure: the pairwise
-    Jeffries-Matusita table (lower triangle, coloured good / fair / poor), the closest
+    Jeffries-Matusita table (lower triangle, colored good / fair / poor), the closest
     pairs with the single features that best separate each, and a signature plot of
     each class's mean per feature, with +-1 SD bands for `focus_pair` (default: the
     closest pair) -- bands for every class at once overlap into an unreadable mass.
@@ -1472,7 +1475,7 @@ class ChipPickerDialog(QDialog):
         return self.target_combo.currentText()
 
 
-# --- Class colours: suggested from the class name, kept distinct from existing classes ---
+# --- Class colors: suggested from the class name, kept distinct from existing classes ---
 _COLOR_KEYWORDS = [
     (("tree", "forest", "canopy", "wood", "crown"), "#1f6b2e"),
     (("palm", "banana", "coconut"), "#2e8b57"),
@@ -1498,9 +1501,9 @@ def _color_distance(a, b):
 
 
 def suggest_class_color(name, existing_colors=()):
-    """ A colour that matches what the class name describes (trees dark green, grass light
-    green, bare brown, roads grey, buildings red, water blue...), shifted lighter or darker
-    when an existing class already uses it; names with no match get the palette colour least
+    """ A color that matches what the class name describes (trees dark green, grass light
+    green, bare brown, roads gray, buildings red, water blue...), shifted lighter or darker
+    when an existing class already uses it; names with no match get the palette color least
     like the existing ones. Returns a hex string. """
     existing = [QColor(c).name() for c in existing_colors]
     low = (name or "").lower()
@@ -1607,9 +1610,9 @@ class ChipGallery(QListWidget):
         return [it.data(Qt.UserRole) for it in self.selectedItems()]
 
 
-# --- Class name picker: classes (with colour, removable), then Unnamed / Ignored ---
+# --- Class name picker: classes (with color, removable), then Unnamed / Ignored ---
 class ClassNameCombo(QComboBox):
-    """ Editable dropdown for naming a Discover group. Class entries show their colour and
+    """ Editable dropdown for naming a Discover group. Class entries show their color and
     a remove cross (click the cross to request removal); the last two entries are Unnamed
     and Ignored. Typing a name that is not a class lets the caller offer an Add button. """
     classChosen = Signal(str)
@@ -1640,8 +1643,8 @@ class ClassNameCombo(QComboBox):
         self.insertSeparator(self.count())
         self.addItem("Unnamed")
         self.addItem("Ignored")
-        # Show the matching entry (and its colour) only when the text is one; otherwise no
-        # entry is current, so no unrelated class colour sits next to a new or empty name.
+        # Show the matching entry (and its color) only when the text is one; otherwise no
+        # entry is current, so no unrelated class color sits next to a new or empty name.
         self.setCurrentIndex(self.findText(current_text) if current_text else -1)
         self.setEditText(current_text)
         self.blockSignals(False)
@@ -1667,7 +1670,7 @@ class ClassNameCombo(QComboBox):
                 from PySide6.QtWidgets import QMenu
                 menu = QMenu(self.view())
                 act_rename = menu.addAction(f"Rename '{name}'…")
-                act_color = menu.addAction("Change Colour…")
+                act_color = menu.addAction("Change Color…")
                 menu.addSeparator()
                 act_remove = menu.addAction("Remove Class…")
                 chosen = menu.exec(event.globalPos())

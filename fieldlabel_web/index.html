@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f65244">
+<title>Lite Classify Field Labeling</title>
+<link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- Sign in -->
+  <section id="join" class="screen" hidden>
+    <div class="join-card">
+      <div class="brand"><span class="logo" aria-hidden="true"></span><span>Lite Classify</span></div>
+      <h1>Field Labeling</h1>
+      <p class="muted" id="join-lead">Choose your name, then a set to label.</p>
+
+      <div id="step-name" class="step" hidden>
+        <h2>Your name</h2>
+        <div id="name-list" class="chips"></div>
+      </div>
+
+      <form id="step-pin" class="step" hidden autocomplete="off">
+        <h2 id="pin-title">PIN</h2>
+        <p class="muted small" id="pin-hint">First time? Choose any 4 digits and remember them. The same name and PIN work for every set, on any device.</p>
+        <input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="4 digits" aria-label="PIN">
+        <button type="submit" class="primary wide" id="pin-go">Sign in</button>
+        <button type="button" class="link" id="pin-back">Choose another name</button>
+      </form>
+
+      <div id="step-set" class="step" hidden>
+        <h2>Set</h2>
+        <p class="muted small" id="who-line"></p>
+        <div id="set-list" class="choice-list"></div>
+        <button type="button" class="link" id="not-me">Not you? Sign out</button>
+      </div>
+      <p class="error" id="join-error" role="alert"></p>
+    </div>
+  </section>
+
+  <!-- Labeling -->
+  <section id="label" class="screen" hidden>
+    <header class="topbar">
+      <div class="who">
+        <div class="set-name" id="set-name"></div>
+        <div class="alias muted small" id="alias"></div>
+      </div>
+      <div class="counts">
+        <div class="mine"><b id="mine">0</b> <span class="muted">tagged by you</span></div>
+        <div class="team small muted"><span id="team-done">0</span> / <span id="team-total">0</span> done (<span id="team-pct">0</span>%)</div>
+      </div>
+      <button class="icon" id="help-btn" title="How this page works" aria-label="Show the tour">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><text x="12" y="16.6" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui, sans-serif">?</text></svg>
+      </button>
+      <button class="icon" id="pause-btn" title="Pause" aria-label="Pause">
+        <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+      </button>
+    </header>
+    <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+
+    <div class="workspace">
+      <div class="stage-col">
+        <div class="edit-banner" id="edit-banner" hidden>
+          <span>Earlier tag: <b id="edit-current"></b>. Tap a class to change it.</span>
+          <button class="link" id="edit-return">Back to new</button>
+        </div>
+        <div class="stage" id="stage">
+          <img id="main-img" alt="Image patch to label" draggable="false">
+          <div class="cross" id="cross" aria-hidden="true"></div>
+          <div class="box" id="box" aria-hidden="true"></div>
+          <button class="inset" id="inset" title="Swap with the zoomed-out view (Space)" aria-label="Swap views">
+            <img id="inset-img" alt="" draggable="false">
+            <span class="inset-box" id="inset-box"></span>
+          </button>
+          <div class="view-tag small" id="view-tag">Patch</div>
+          <div class="loading" id="loading" hidden><span class="spinner"></span></div>
+        </div>
+        <div class="history" id="history" aria-label="Your last tags"></div>
+      </div>
+
+      <div class="controls">
+        <div class="classes" id="classes"></div>
+        <div class="row3">
+          <button class="secondary" id="back-btn" title="Previous tag (Left arrow)">
+            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg> Back
+          </button>
+          <button class="secondary" id="unsure-btn" title="Unsure (U)">Unsure</button>
+          <button class="secondary" id="none-btn" title="Mixed or none of these (N)">Mixed / none</button>
+        </div>
+        <p class="hint small muted" id="kbd-hint">Keys: 1 to 9 for classes, U unsure, N none, Space swaps the view, Left arrow goes back.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Paused / done -->
+  <section id="pause" class="screen center" hidden>
+    <div class="join-card">
+      <h1 id="pause-title">Paused</h1>
+      <p id="pause-text">Your tags are saved on the host PC. You can close this page and continue later, on any set, with the same name and PIN.</p>
+      <div class="big-count"><b id="pause-mine">0</b><span class="muted">tagged by you</span></div>
+      <button class="primary wide" id="resume-btn">Continue</button>
+      <button class="secondary wide" id="switch-btn">Choose another set</button>
+      <button class="link" id="signout-btn">Sign out</button>
+    </div>
+  </section>
+
+  <!-- First-time tour -->
+  <div class="tour" id="tour" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title">
+    <div class="tour-spot" id="tour-spot"></div>
+    <div class="tour-card" id="tour-card">
+      <div class="tour-step small muted" id="tour-step"></div>
+      <h3 id="tour-title"></h3>
+      <p id="tour-text"></p>
+      <div class="tour-actions">
+        <button class="link" id="tour-skip">Skip tour</button>
+        <span class="grow"></span>
+        <button class="secondary" id="tour-prev">Back</button>
+        <button class="primary" id="tour-next">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="offline" id="offline" hidden role="status">
+    <span class="spinner"></span>
+    <span id="offline-text">Reconnecting to the host PC… Your last tag is kept on this device and will be sent.</span>
+  </div>
+  <div class="toast" id="toast" hidden role="status"></div>
+</div>
+<script src="static/app.js"></script>
+</body>
+</html>
