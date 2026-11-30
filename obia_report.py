@@ -127,7 +127,7 @@ def ortho_image(ortho_data, valid_mask, metres_per_px):
 
 
 def class_map_image(class_raster, colors, metres_per_px):
-    """ A classified raster (values 1..n, 0 = none) as a QImage in the class colours. """
+    """ A classified raster (values 1..n, 0 = none) as a QImage in the class colors. """
     if class_raster is None:
         return None
     h, w = class_raster.shape
@@ -281,7 +281,7 @@ def ua_pa_chart(classes, ua, pa):
 
 
 def area_chart(rows):
-    """ Mapped area per class (ha), horizontal bars in each class's own colour. """
+    """ Mapped area per class (ha), horizontal bars in each class's own color. """
     rows = [r for r in rows if r.get("area_ha")]
     if not rows:
         return None
@@ -319,12 +319,12 @@ def area_chart(rows):
 # Sequential ramp (one hue, light = low, dark = high), blue slot of the chart palette.
 RAMP = [(0.0, "#f1f6fd"), (0.35, "#9cc4f2"), (0.7, "#257de0"), (1.0, "#0c2c55")]
 GALLERY_HANDCRAFTED = [
-    ("exg_mean", "Greenness (ExG)", "colour: how green the segment is"),
-    ("brightness_mean", "Brightness", "colour: mean intensity, picks out shadow"),
+    ("exg_mean", "Greenness (ExG)", "color: how green the segment is"),
+    ("brightness_mean", "Brightness", "color: mean intensity, picks out shadow"),
     ("entropy", "Texture entropy", "texture: how varied the pixels are"),
     ("homogeneity", "Texture homogeneity", "texture: how smooth the surface is"),
     ("circularity", "Circularity", "shape: compact vs elongated"),
-    ("dsm_rel_neighbors", "Height vs neighbours", "height: above or below adjacent segments"),
+    ("dsm_rel_neighbors", "Height vs neighbors", "height: above or below adjacent segments"),
 ]
 GALLERY_TILE_PX = 640
 GALLERY_SEGMENTS = 260          # about this many segments in the window
@@ -458,7 +458,7 @@ def feature_gallery(engine, deep, backbone_name):
             size = f"{float(k):g} m" if not isinstance(k, str) else k
             tiles.append({"img": _qimage_rgb(rgb_d), "title": f"{backbone_name}, {size} patch",
                           "desc": f"{np.asarray(deep['feats'][k]).shape[1]} numbers per segment; PC1-3 as red, "
-                                  "green, blue. Similar colour = similar appearance", "kind": "deep"})
+                                  "green, blue. Similar color = similar appearance", "kind": "deep"})
     m_per_px = None
     tr = (engine.ortho_meta or {}).get("transform")
     if tr is not None:
@@ -510,7 +510,7 @@ def _fieldlabel_summary(app):
             comp = sum(s["compared"] for s in stats)
             out.append({"name": m.get("name"), "points": len(res),
                         "tagged": sum(1 for r in res if r["status"] != "untagged"),
-                        "agreed": sum(1 for r in res if r["status"] == "labelled"),
+                        "agreed": sum(1 for r in res if r["status"] == "labeled"),
                         "review": sum(1 for r in res if r["status"] in ("disagree", "unsure", "none")),
                         "helpers": len(stats), "active_helpers": sum(1 for s in stats if s["tagged"]),
                         "agreement": (agree / comp) if comp else None,
@@ -519,7 +519,7 @@ def _fieldlabel_summary(app):
                         "patch_m": m.get("patch_m"), "status": m.get("status"),
                         "used_note": m.get("used_note"), "sample_id": m.get("sample_id")})
     except Exception as e:
-        print(f"Report: could not read the Field Labelling sets ({e}).")
+        print(f"Report: could not read the Field Labeling sets ({e}).")
     return out
 
 
@@ -651,7 +651,7 @@ def collect(app):
     sieve_px = app.gen_spinbox.value() if hasattr(app, "gen_spinbox") else 0
     data["classification"] = {
         "Classifier": "Random Forest, 100 trees (scikit-learn)",
-        "Classifier features": (f"{data['features']['count']} colour, texture, shape"
+        "Classifier features": (f"{data['features']['count']} color, texture, shape"
                                 + (" and height" if e.dsm_path else "") + " features"
                                 + (f" + deep appearance features ({backbone or 'DINOv2'})" if use_deep else "")),
         "Training samples": f"{sum(r['samples'] for r in rows):,} segments in {len(rows)} classes",
@@ -709,7 +709,7 @@ def discussion(data):
          f"{_esc(last['sample']) if last['sample'] != '–' else 'its validation sample'}"
          f"{' (' + last['design'] + ' design)' if last.get('design') and last['design'] not in str(last['sample']) else ''}"
          f", using "
-         f"{_num(last.get('n_labeled'))} labelled reference points. Its overall accuracy is {_pct(last['oa'])}")
+         f"{_num(last.get('n_labeled'))} labeled reference points. Its overall accuracy is {_pct(last['oa'])}")
     if last.get("oa_strat") is not None:
         s += (f"; weighted by the mapped area of each class it is {_pct(last['oa_strat'])} "
               f"± {_pct(last.get('oa_ci'))} (95% confidence interval, Olofsson et al. 2014)")
@@ -917,7 +917,7 @@ def build_html(data):
     d.kv(data["segmentation"])
     f = data["features"]
     d.add("<h2>Features</h2>")
-    d.add(f"<p>Each segment is described by {f['count']} colour, texture, shape"
+    d.add(f"<p>Each segment is described by {f['count']} color, texture, shape"
           f"{' and height' if data['input'].get('DSM') else ''} features"
           + (f", plus deep appearance features from {_esc(f['backbone'] or 'DINOv2')}" if f["deep"] else "")
           + ".</p>")
@@ -932,7 +932,7 @@ def build_html(data):
         f = data["features"]
         total = f["count"] + (f.get("n_deep") or 0)
         txt = (f"Every segment reaches the Random Forest as a row of {total} numbers: {f['count']} hand-crafted "
-               "measures of colour, texture, shape" + (" and height" if data["input"].get("DSM") else ""))
+               "measures of color, texture, shape" + (" and height" if data["input"].get("DSM") else ""))
         if f.get("deep"):
             dims = sorted(set(f["deep_dims"].values()))
             scales = " and ".join(f"a {k}" for k in f["deep_dims"])
@@ -951,7 +951,7 @@ def build_html(data):
         win = data.get("gallery_m")
         d.add('<p class="muted">Each tile shows the same window of the map'
               + (f" ({win:,.0f} × {win:,.0f} m)" if win else "")
-              + ". Single-colour tiles run from light (low) to dark (high), stretched over the segments shown. "
+              + ". Single-color tiles run from light (low) to dark (high), stretched over the segments shown. "
                 "Deep-feature tiles show the first three principal components as red, green and blue.</p>")
         cells = []
         for t in tiles:
@@ -992,7 +992,7 @@ def build_html(data):
                 status = "; ".join(parts) or s.get("status") or ""
                 rows.append([_esc(s.get("name")), _esc(s.get("design") or "–"), _num(s.get("n_points")),
                              _num(s.get("n_labelled")), _esc(status or "–")])
-            d.grid(["Sample", "Design", "Points", "Labelled", "Status"], rows,
+            d.grid(["Sample", "Design", "Points", "Labeled", "Status"], rows,
                    "Validation samples drawn in this workspace.", num_cols=(2, 3))
         if data.get("fieldlabel"):
             rows = []
@@ -1001,9 +1001,9 @@ def build_html(data):
                              f"{s['active_helpers']} of {s['helpers']}", _pct(s["agreement"]),
                              "–" if s["median_s"] is None else f"{s['median_s']:.1f} s",
                              _esc(s["status"] or "")])
-            d.grid(["Field Labelling set", "Points", "Agreed", "Needed review", "Helpers", "Agreement",
+            d.grid(["Field Labeling set", "Points", "Agreed", "Needed review", "Helpers", "Agreement",
                     "Median time", "Status"], rows,
-                   "Blind labelling by helpers. Agreement is between helpers on the points shared by all.",
+                   "Blind labeling by helpers. Agreement is between helpers on the points shared by all.",
                    num_cols=(1, 2, 3, 5, 6))
 
     # --- accuracy ---
