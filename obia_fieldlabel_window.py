@@ -1,4 +1,4 @@
-"""Field Labelling window (Tools > Field Labelling, or the button on the Accuracy tab):
+"""Field Labeling window (Tools > Field Labeling, or the button on the Accuracy tab):
 turns accuracy points into a task set, runs the web server that helpers open on their
 phones or laptops, shows who has tagged what, and pulls the finished labels back into the
 Accuracy tab.
@@ -101,7 +101,7 @@ class PatchWorker(QObject):
 class NewSetDialog(QDialog):
     def __init__(self, parent, n_all, n_unlabelled, default_name, sample_name="", helpers=None):
         super().__init__(parent)
-        self.setWindowTitle("New Field Labelling Set")
+        self.setWindowTitle("New Field Labeling Set")
         form = QFormLayout(self)
         self.name_edit = QLineEdit(default_name)
         form.addRow("Name:", self.name_edit)
@@ -109,7 +109,7 @@ class NewSetDialog(QDialog):
         src.setToolTip("The validation set selected on the Accuracy tab. Pull fills only this set.")
         form.addRow("From:", src)
         self.points_combo = QComboBox()
-        self.points_combo.addItem(f"Unlabelled points ({n_unlabelled})", "unlabelled")
+        self.points_combo.addItem(f"Unlabeled points ({n_unlabelled})", "unlabelled")
         self.points_combo.addItem(f"All points ({n_all})", "all")
         if n_unlabelled == 0:
             self.points_combo.setCurrentIndex(1)
@@ -119,7 +119,7 @@ class NewSetDialog(QDialog):
         self.patch_spin.setDecimals(1)
         self.patch_spin.setValue(10.0)
         self.patch_spin.setSuffix(" m")
-        self.patch_spin.setToolTip("Side of the square helpers judge, centred on the point")
+        self.patch_spin.setToolTip("Side of the square helpers judge, centered on the point")
         form.addRow("Patch size:", self.patch_spin)
         self.context_spin = QDoubleSpinBox()
         self.context_spin.setRange(2.0, 30.0)
@@ -175,7 +175,7 @@ class FieldLabelWindow(QDialog):
         super().__init__(main)
         self.main = main
         self.registry = main.fieldlabel_registry
-        self.setWindowTitle("Field Labelling")
+        self.setWindowTitle("Field Labeling")
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.resize(980, 720)
         self._thread = None
@@ -221,7 +221,7 @@ class FieldLabelWindow(QDialog):
         self.copy_btn.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.link_edit.text()))
         row.addWidget(self.copy_btn)
         self.open_btn = QPushButton("Open")
-        self.open_btn.setToolTip("Open the labelling page in this PC's browser")
+        self.open_btn.setToolTip("Open the labeling page in this PC's browser")
         self.open_btn.clicked.connect(self._open_local)
         row.addWidget(self.open_btn)
         left.addLayout(row)
@@ -360,12 +360,12 @@ class FieldLabelWindow(QDialog):
             try:
                 srv.start()
             except OSError as e:
-                QMessageBox.warning(self, "Field Labelling",
+                QMessageBox.warning(self, "Field Labeling",
                                     f"Could not start on port {self.port_spin.value()} ({e}). "
                                     "Another program may be using it: choose another port.")
                 return
             self.main.fieldlabel_server = srv
-            print(f"Field Labelling server started: {srv.url(self.addr_combo.currentData())}")
+            print(f"Field Labeling server started: {srv.url(self.addr_combo.currentData())}")
         self._sync_server_ui()
 
     def _sync_server_ui(self):
@@ -431,7 +431,7 @@ class FieldLabelWindow(QDialog):
                     it.setToolTip(sid + (f"\nFrom validation set: {src}" if src else ""))
                 elif c < 5:
                     it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                if used:   # labels already scored or used as training: greyed, cannot be pulled
+                if used:   # labels already scored or used as training: grayed, cannot be pulled
                     it.setForeground(QColor("#9a9a9a"))
                     it.setToolTip(it.toolTip() + "\nUsed: its labels are already in, so it cannot be pulled again.")
                 self.sets_table.setItem(r, c, it)
@@ -574,7 +574,7 @@ class FieldLabelWindow(QDialog):
             return
         try:
             changed, deleted, kept = self.registry.remove_helper(alias)
-            print(f"Field Labelling: removed {alias} and {deleted} tag(s) in {changed} set(s)"
+            print(f"Field Labeling: removed {alias} and {deleted} tag(s) in {changed} set(s)"
                   + (f"; {kept} used set(s) keep theirs." if kept else "."))
         except fl.LabellingError as e:
             QMessageBox.warning(self, "Remove Helper", str(e))

@@ -25,9 +25,9 @@ except ImportError:
 
 def to_uint8(data):
     """ Imagery as 8-bit, the scale every step after loading assumes (texture levels,
-    DINOv2 input, chips, display, colour correction). 16-bit and other integer rasters are
+    DINOv2 input, chips, display, color correction). 16-bit and other integer rasters are
     scaled linearly from their type's full range (uint16: /257, so 65535 -> 255), which keeps
-    the colour balance. Floats in 0..1 are scaled to 0..255; other floats are clipped. """
+    the color balance. Floats in 0..1 are scaled to 0..255; other floats are clipped. """
     if data.dtype == np.uint8:
         return data
     if np.issubdtype(data.dtype, np.integer):
@@ -274,7 +274,7 @@ class Cancelled(Exception):
 
 # --- Engine: raster I/O, segmentation (CPU and GPU SLIC), features, accuracy ---
 class ObiaEngine:
-    # What a segmentation run replaces; a cancelled run puts these back.
+    # What a segmentation run replaces; a canceled run puts these back.
     SEGMENTATION_STATE = ("segmented_image", "segments_gdf", "features_df", "adjacency_graph",
                           "feature_pixel_size")
 
@@ -366,7 +366,7 @@ class ObiaEngine:
 
     def _read_ortho(self, src, out_h, out_w):
         """ RGB + valid mask from an open raster at out_h x out_w (average resampling for
-        the colours, nearest for the mask; GDAL uses the file's overviews when it has them),
+        the colors, nearest for the mask; GDAL uses the file's overviews when it has them),
         over the processed extent (self.extent) or the whole file.
         Returns (data, meta, valid_mask). """
         win = self._window()
@@ -431,7 +431,7 @@ class ObiaEngine:
             self.source_bands = int(src.count)
 
         self.original_ortho_data = data
-        self.ortho_data = data   # shared until a colour correction replaces it
+        self.ortho_data = data   # shared until a color correction replaces it
         self.ortho_meta = meta
         self.valid_mask = valid_mask
         self.effective_pixel_size = abs(meta["transform"].a)
@@ -547,7 +547,7 @@ class ObiaEngine:
                 raise
 
         self.original_ortho_data = data
-        self.ortho_data = data   # shared until a colour correction replaces it
+        self.ortho_data = data   # shared until a color correction replaces it
         self.ortho_meta = new_meta
         self.valid_mask = valid_mask
         self.effective_pixel_size = abs(new_meta["transform"].a)
@@ -880,14 +880,14 @@ class ObiaEngine:
 
     # --- Tiled segmentation (images too large for one run) ---
     #
-    # Tiles have a core plus an overlap margin shared with their neighbours. Each tile is
+    # Tiles have a core plus an overlap margin shared with their neighbors. Each tile is
     # segmented including its margin; a segment is kept only if its centroid lies in the
-    # tile's core and it does not touch the tile's cut edge, so segments centred in the
-    # margin are left to the neighbour that sees them whole and seams follow segment
-    # boundaries. Colour scaling is computed once for the scene, and each tile's segment
+    # tile's core and it does not touch the tile's cut edge, so segments centered in the
+    # margin are left to the neighbor that sees them whole and seams follow segment
+    # boundaries. Color scaling is computed once for the scene, and each tile's segment
     # count comes from one target segment size, so segment character does not change at
     # the seams. Pixels claimed by two tiles stay with the first claim; pixels nobody
-    # claimed join the neighbour they share the longest border with.
+    # claimed join the neighbor they share the longest border with.
 
     force_tile_size = None   # tests: tile even when one run would fit
 
@@ -919,7 +919,7 @@ class ObiaEngine:
                 "budget_px": budget}
 
     def _scene_color_stats(self, sigma, with_lab):
-        """ The colour scaling SLIC applies, computed once over the whole scene in row
+        """ The color scaling SLIC applies, computed once over the whole scene in row
         chunks (each smoothed with enough overlap to match smoothing the whole image): the
         min/max of the smoothed RGB over valid pixels (CPU path, one value for all bands as
         skimage does) and, for the GPU path, the per-channel min/max of its Lab. """
@@ -975,7 +975,7 @@ class ObiaEngine:
         print(f"\n================== TILED SEGMENTATION ({'GPU' if use_gpu else 'CPU'}) ==================")
         print(f" -> {W}x{H} px is too large for one run: {plan['n_tiles']} tiles of {core} px "
               f"+ {M} px overlap, ~{size_px:.0f} px per segment.")
-        print(" -> Measuring the scene's colour range once (shared by every tile)...")
+        print(" -> Measuring the scene's color range once (shared by every tile)...")
         (rgb_min, rgb_max), lab_scale = self._scene_color_stats(sigma, with_lab=use_gpu)
 
         G = np.zeros((H, W), dtype=np.int32)
@@ -1064,7 +1064,7 @@ class ObiaEngine:
                 self._merge_pieces_into_neighbours(G, small)
             print(f" -> Seam clean-up: {len(small)} unclaimed slivers merged, {big} kept as segments.")
         del holes
-        # Segments that lost pixels to a neighbour may have been cut in two.
+        # Segments that lost pixels to a neighbor may have been cut in two.
         if touched:
             self._absorb_mask_fragments(G, ids=touched, verbose=False)
         n_final = int(np.count_nonzero(np.bincount(G.ravel(), minlength=next_id)[1:]))
@@ -1078,7 +1078,7 @@ class ObiaEngine:
         Memory-optimized 5D K-Means clustering in PyTorch using CIE Lab color space.
         valid_mask defaults to the whole image's mask; a tile passes its own, plus
         lab_scale=(lab_min, lab_max) computed once for the whole scene (see
-        _scene_color_stats) so every tile scales colour the same way. prep_on_gpu does the
+        _scene_color_stats) so every tile scales color the same way. prep_on_gpu does the
         smoothing and Lab conversion on the GPU too (tiled path; ~6 s less per 25 Mpx tile).
         """
         import gc
@@ -1269,8 +1269,8 @@ class ObiaEngine:
         through nodata; once the valid mask is applied it falls apart into a main body
         plus a few stray pixels, and vectorize_segments() then yields several polygons
         (and several feature rows) for one segment ID. Each stray piece is merged into
-        the neighbouring segment it shares the longest border with; a piece with no
-        valid neighbour at all keeps its pixels under a new ID. ids limits the check to
+        the neighboring segment it shares the longest border with; a piece with no
+        valid neighbor at all keeps its pixels under a new ID. ids limits the check to
         those segment IDs (the tiled path only re-checks segments that lost pixels at a seam).
         """
         from scipy import ndimage
@@ -1295,12 +1295,12 @@ class ObiaEngine:
             return labels
         ObiaEngine._merge_pieces_into_neighbours(labels, fragments)
         if verbose:
-            print(f" -> Merged {len(fragments)} stray mask-edge fragments into neighbouring segments.")
+            print(f" -> Merged {len(fragments)} stray mask-edge fragments into neighboring segments.")
         return labels
 
     @staticmethod
     def _merge_pieces_into_neighbours(labels, pieces):
-        """ Each piece (rows, cols) joins the neighbouring segment it shares the longest
+        """ Each piece (rows, cols) joins the neighboring segment it shares the longest
         border with (pieces next to each other are resolved in rounds); a piece with no
         segment around it at all becomes its own new segment. Modifies labels in place. """
         for rr, cc in pieces:
@@ -1390,7 +1390,7 @@ class ObiaEngine:
         thread: measured on 105k and 7k segments, a thread pool was 1.5x SLOWER than a
         plain loop (the per-segment numpy calls are too small to release the GIL usefully).
         max_workers is kept for callers and ignored. With feature_pixel_size set finer
-        than the working grid, colour/texture come from the source file instead (see
+        than the working grid, color/texture come from the source file instead (see
         _compute_features_from_file).
         """
         if self.segments_gdf is None or self.ortho_data is None:
@@ -1424,14 +1424,14 @@ class ObiaEngine:
         self.features_df = pd.DataFrame(feature_dicts).set_index('raster_val')
         return self.features_df
 
-    # --- Colour/texture measured finer than the segmentation grid ---
+    # --- Color/texture measured finer than the segmentation grid ---
     #
-    # Segments are drawn on the working grid, but their colour and texture can be measured
+    # Segments are drawn on the working grid, but their color and texture can be measured
     # from the source file at a finer feature resolution (feature_pixel_size, CRS units;
     # None = the working grid). Each segment's working-grid labels are scaled up (nearest)
     # onto the feature grid, block by block, so only a block of the fine image is in memory
     # at a time. Area/perimeter (from the polygons) and the DSM statistics are unchanged;
-    # GLCM texture compares neighbouring pixels of the feature grid, so it describes finer
+    # GLCM texture compares neighboring pixels of the feature grid, so it describes finer
     # detail than at the working grid.
 
     feature_pixel_size = None
@@ -1488,7 +1488,7 @@ class ObiaEngine:
                                    resampling=rasterio.enums.Resampling.nearest) > 0
         except Exception:
             fmask = None
-        # Working-grid row/column under the centre of each feature-grid pixel.
+        # Working-grid row/column under the center of each feature-grid pixel.
         rmap = np.floor((nr0 + (np.arange(fh) + 0.5) * (nr1 - nr0) / fh) * H / Hn).astype(np.int64).clip(0, H - 1)
         cmap = np.floor((nc0 + (np.arange(fw) + 0.5) * (nc1 - nc0) / fw) * W / Wn).astype(np.int64).clip(0, W - 1)
         labf = seg[rmap[:, None], cmap[None, :]]
@@ -1527,7 +1527,7 @@ class ObiaEngine:
         slices = ndimage.find_objects(seg)
         sids = [s for s in geom if 0 < s <= len(slices) and slices[s - 1] is not None]
         fp = self.feature_pixel_size
-        print(f"Measuring colour and texture at {fp * 100:.2f} cm/px from the source file "
+        print(f"Measuring color and texture at {fp * 100:.2f} cm/px from the source file "
               f"({Wf}x{Hf} px grid) for {len(sids)} segments...")
         # Blocks of the working grid; a segment belongs to the block holding its bbox's
         # top-left corner, and the block's read window grows to cover its segments whole.
@@ -1811,7 +1811,7 @@ class ObiaEngine:
         return out
 
     def compute_height_features(self):
-        """ hag_mean: each segment's mean height above the ground estimate (metres), from
+        """ hag_mean: each segment's mean height above the ground estimate (meters), from
         the DSM on the working grid. Adds/overwrites the features_df column. """
         if not self.has_dsm or self.features_df is None or self.segmented_image is None:
             return None
@@ -1927,7 +1927,7 @@ class ObiaEngine:
                     ma, mb = Xa.mean(0), Xb.mean(0)
                     sw = LedoitWolf().fit(np.vstack([Xa - ma, Xb - mb])).covariance_ + 1e-6 * np.eye(X.shape[1])
                     w = np.linalg.solve(sw, ma - mb)
-                    sc = np.sqrt(w @ sw @ w)       # unit within-class spread and centred on the
+                    sc = np.sqrt(w @ sw @ w)       # unit within-class spread and centered on the
                     w = w / sc if sc > 0 else w    # training midpoint, so folds are comparable
                     score[te] = (X[te] - (ma + mb) / 2.0) @ w
                 jms.append(jm_from_b(b_1d(score[y == 0], score[y == 1])))
@@ -2340,7 +2340,7 @@ class ObiaEngine:
         cols = np.concatenate(cols_all) if cols_all else np.zeros(0, int)
         n_draw = len(rows)
         geoms = [Point(*(transform * (float(c) + 0.5, float(r) + 0.5))) for r, c in zip(rows, cols)]
-        order = rng.permutation(n_draw)   # labelling order not grouped by map class (less bias)
+        order = rng.permutation(n_draw)   # labeling order not grouped by map class (less bias)
         if n_draw == 0:
             print(" -> No eligible pixels: no stratified set was made.")
             return drawn
@@ -2500,7 +2500,7 @@ class ObiaEngine:
     def import_accuracy_points_csv(self, csv_path, valid_class_names, source_label='field_csv', class_map=None,
                                    only_inside=False):
         """
-        Adds the points of a ground-truth CSV (see read_accuracy_points_csv) as labelled
+        Adds the points of a ground-truth CSV (see read_accuracy_points_csv) as labeled
         accuracy points. class_map: optional {csv class name: class name to use, or None to
         leave those points out}, from the app's class-matching dialog. After mapping, a
         class name that doesn't exactly match one of valid_class_names raises, listing every
@@ -2547,7 +2547,7 @@ class ObiaEngine:
         return n
 
     def export_accuracy_points_csv(self, csv_path, sample_id=None):
-        """ Writes the labelled accuracy points as x, y, class (+ point_id, crs) in the
+        """ Writes the labeled accuracy points as x, y, class (+ point_id, crs) in the
         orthomosaic's CRS: only the reference labels, never the map's predictions, so
         another user can import them with import_accuracy_points_csv and assess their
         own map against the same points. sample_id: only that validation set's points.
@@ -2661,10 +2661,10 @@ class ObiaEngine:
             inside = np.array([0 <= int(r) < h and 0 <= int(c) < w for c, r in cr], dtype=bool)
             n_out = int((~inside).sum())
             if n_out:
-                print(f"Accuracy: {n_out} labelled point(s) lie outside the processed extent and are left out.")
+                print(f"Accuracy: {n_out} labeled point(s) lie outside the processed extent and are left out.")
                 labeled = labeled[inside].copy()
             if len(labeled) == 0:
-                raise ValueError("None of the labelled accuracy points lie inside the processed extent.")
+                raise ValueError("None of the labeled accuracy points lie inside the processed extent.")
 
         predicted = []
         for geom in labeled.geometry:
@@ -2743,8 +2743,8 @@ class ObiaEngine:
             f.write(
                 "Note,\"'field_csv' points are field-verified ground truth. 'expert_visual' points are "
                 "high-confidence reference data from independent visual interpretation of the aerial "
-                "orthomosaic, not field-verified ground truth. 'field_labelling' points were labelled "
-                "blind by helpers through Field Labelling, also by visual interpretation of the "
+                "orthomosaic, not field-verified ground truth. 'field_labelling' points were labeled "
+                "blind by helpers through Field Labeling, also by visual interpretation of the "
                 "orthomosaic.\"\n"
             )
             if strat is not None:

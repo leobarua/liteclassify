@@ -145,7 +145,7 @@ def main():
     shot(w, "16_blend_overlay")
     w.blend_toggle_btn.setChecked(False); w.toggle_blend_mode()
 
-    # Accuracy tab with the workspace's 100 labelled points
+    # Accuracy tab with the workspace's 100 labeled points
     w.tabs.setCurrentWidget(w.accuracy_tab)
     w.acc_viewer.fit_view()
     shot(w, "17_accuracy_overview")

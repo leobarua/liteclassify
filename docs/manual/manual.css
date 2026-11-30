@@ -1,6 +1,6 @@
 /* Layout: a survey field-manual. Sticky part bar on top, a section index on the left,
    a ~68ch reading column, and figures that step out wider than the text.
-   Single light theme by request; every colour is set explicitly. */
+   Single light theme by request; every color is set explicitly. */
 :root {
   --paper: #f8f9f6;
   --surface: #ffffff;

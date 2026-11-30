@@ -85,7 +85,7 @@ h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: v
 .link { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 12px 4px; width: 100%; }
 .error { color: #d93025; min-height: 1.4em; margin: 10px 0 0; }
 
-/* ---------- labelling ---------- */
+/* ---------- labeling ---------- */
 #label { display: flex; flex-direction: column; min-height: 100dvh; }
 .topbar {
   display: flex; align-items: center; gap: 12px; padding: 10px 16px;

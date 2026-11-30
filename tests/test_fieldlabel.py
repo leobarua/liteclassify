@@ -1,4 +1,4 @@
-"""Field Labelling: the task-set store and the web server, end to end over real HTTP.
+"""Field Labeling: the task-set store and the web server, end to end over real HTTP.
 Run with:  python -m pytest tests/test_fieldlabel.py -q
 """
 import json
@@ -165,7 +165,7 @@ def test_http_three_helpers_concurrently(server):
     code, sets = call(base, "sets", srv.join_key)
     assert code == 200 and sets["sets"][0]["set_id"] == sid
     with urllib.request.urlopen(base + "/") as r:
-        assert b"Field Labelling" in r.read()
+        assert b"Field Labeling" in r.read()
 
     errors = []
 

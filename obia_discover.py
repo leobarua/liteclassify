@@ -242,7 +242,7 @@ def edge_flags(cents, valid_mask, pixel_size):
 def compute_deep_features(rgb_chw, segmented_image, valid_mask, pixel_size, progress=None, cancelled=None,
                           backbone=DEFAULT_BACKBONE, weights_path=None):
     """
-    cancelled: optional callable checked between batches; when it returns True the run
+    canceled: optional callable checked between batches; when it returns True the run
     stops and None is returned.
     backbone: a BACKBONES key; for DINOv3, weights_path is the user's weights file.
     Returns dict(ids, feats {patch_m: (n, 384) float16}, edge (n,) bool, seconds, device,
@@ -423,7 +423,7 @@ class GroupModel:
         return self.X[mem].mean(0) if len(mem) else None
 
     def typical(self, key, n, offset=0):
-        """ Member indices, most typical (closest to the centre) first. """
+        """ Member indices, most typical (closest to the center) first. """
         mem = self.members(key)
         if not len(mem):
             return mem

@@ -1,7 +1,7 @@
-"""Field Labelling: helpers label accuracy points from their phones or laptops through a
+"""Field Labeling: helpers label accuracy points from their phones or laptops through a
 small web server that runs on this PC. No Qt here (obia_fieldlabel_window.py is the window).
 
-A task set lives in <workspace>/labelling/<set_id>/:
+A task set lives in <workspace>/labeling/<set_id>/:
     set.sqlite      items, helpers, every tag (append-only), settings
     patches/        <item>_p.jpg (the patch around the point) and <item>_c.jpg (context)
 
@@ -93,14 +93,14 @@ def list_sets(workspace_dir):
 
 # --- Patch cutting ---
 def _metres_per_unit(src, y):
-    """ Ground metres per CRS unit: 1 for projected CRSs, about 111 km per degree otherwise. """
+    """ Ground meters per CRS unit: 1 for projected CRSs, about 111 km per degree otherwise. """
     if src.crs is not None and src.crs.is_geographic:
         return 111320.0 * max(0.05, math.cos(math.radians(y)))
     return 1.0
 
 
 def _read_square(src, x, y, side_units, out_px):
-    """ An out_px x out_px RGB uint8 array of the square of side side_units centred on
+    """ An out_px x out_px RGB uint8 array of the square of side side_units centered on
     (x, y), from the file's own pixels (overviews when it has them); outside the file
     is black. """
     import rasterio
@@ -128,7 +128,7 @@ def create_set(workspace_dir, name, points, classes, ortho_path, helpers, purpos
     """ Creates a task set and cuts its patches. Returns the set folder.
     points: [(point_id, x, y)] in the orthomosaic's CRS. classes: [(name, "#rrggbb")].
     helpers: aliases created by the host (Checker 1, ...). progress(i, n) is called while
-    patches are cut; cancelled() returning True stops it (the half-made set is removed). """
+    patches are cut; canceled() returning True stops it (the half-made set is removed). """
     import shutil
     import rasterio
     if not points:
@@ -351,7 +351,7 @@ class LabelStore:
                 self._db.execute("UPDATE helpers SET last_seen=? WHERE helper_id=?", (time.time(), row[0]))
             return row[0]
 
-    # -- labelling --
+    # -- labeling --
     def _helper_tag_count(self, hid):
         return self._db.execute("SELECT COUNT(DISTINCT item_id) FROM tags WHERE helper_id=?", (hid,)).fetchone()[0]
 
@@ -486,7 +486,7 @@ class LabelStore:
     def results(self):
         """ The reference class each item gets: the label when every helper who tagged it
         agrees, otherwise None with a status. Returns [{point_id, label, status, votes}],
-        status one of labelled, disagree, unsure, none, untagged. """
+        status one of labeled, disagree, unsure, none, untagged. """
         cur = self.current_tags()
         with self._lock:
             items = self._db.execute("SELECT item_id, point_id FROM items ORDER BY item_id").fetchall()

@@ -119,7 +119,7 @@ def build_application():
         "--hidden-import=pyogrio._env",
         "--hidden-import=skimage.segmentation._slic",
         "--hidden-import=scipy.ndimage",
-        # Field Labelling web server (imported only when the server starts)
+        # Field Labeling web server (imported only when the server starts)
         "--hidden-import=obia_fieldlabel_server",
         "--hidden-import=obia_fieldlabel_window",
         "--hidden-import=waitress",
@@ -173,7 +173,7 @@ def build_application():
     if os.path.exists(os.path.join("branding", "splash_bg.png")):
         pyinstaller_args.append("--add-data=branding/splash_bg.png;.")
     pyinstaller_args.append("--add-data=third_party;third_party")
-    # Field Labelling: the helpers' web page (served by obia_fieldlabel_server from <bundle>/fieldlabel_web)
+    # Field Labeling: the helpers' web page (served by obia_fieldlabel_server from <bundle>/fieldlabel_web)
     pyinstaller_args.append("--add-data=fieldlabel_web;fieldlabel_web")
     bad = find_dinov3_files("models") + find_dinov3_files("third_party")
     if bad:

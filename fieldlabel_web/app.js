@@ -1,4 +1,4 @@
-/* Lite Classify Field Labelling: the helper's page. Plain JavaScript, no outside files. */
+/* Lite Classify Field Labeling: the helper's page. Plain JavaScript, no outside files. */
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -156,7 +156,7 @@
     $("who-line").textContent = `Signed in as ${S.alias}`;
     const list = $("set-list");
     list.innerHTML = "";
-    if (!S.sets.length) { joinError("No set is open for labelling right now."); return; }
+    if (!S.sets.length) { joinError("No set is open for labeling right now."); return; }
     for (const s of S.sets) {
       const b = document.createElement("button");
       b.className = "choice";
@@ -200,7 +200,7 @@
     if (expired) joinError("Please sign in again.");
   }
 
-  // ---------- labelling ----------
+  // ---------- labeling ----------
   function startLabel(info) {
     S.info = info;
     S.viewIdx = -1;
@@ -482,7 +482,7 @@
     $("tour-title").textContent = st.title;
     $("tour-text").textContent = st.text;
     $("tour-prev").hidden = T.i === 0;
-    $("tour-next").textContent = T.i === steps.length - 1 ? "Start labelling" : "Next";
+    $("tour-next").textContent = T.i === steps.length - 1 ? "Start labeling" : "Next";
     // Card below the target when there is room, otherwise above it, otherwise over it.
     const card = $("tour-card");
     const ch = card.offsetHeight || 180;

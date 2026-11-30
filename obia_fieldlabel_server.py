@@ -1,10 +1,10 @@
-"""The Field Labelling web server: the labelling page and a small JSON API, served from this
+"""The Field Labeling web server: the labeling page and a small JSON API, served from this
 PC to phones and laptops on the same network (LAN, the PC's hotspot or a phone's hotspot).
 
 Every request needs the session's join key (in the link and QR code the window shows), and
-every labelling request needs a helper's sign-in token. Helpers are kept per workspace
+every labeling request needs a helper's sign-in token. Helpers are kept per workspace
 (one name and PIN for every set), so one sign-in works across sets. Nothing but the
-labelling page, its patch images and the API is served.
+labeling page, its patch images and the API is served.
 """
 import os
 import secrets
