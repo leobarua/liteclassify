@@ -124,7 +124,7 @@ def _save_jpeg(arr, path):
 
 def create_set(workspace_dir, name, points, classes, ortho_path, helpers, purpose="validation",
                patch_m=10.0, context_factor=6.0, overlap_frac=0.10, seed=None, progress=None,
-               cancelled=None, extent=None):
+               cancelled=None, extent=None, sample_id=None, sample_name=None):
     """ Creates a task set and cuts its patches. Returns the set folder.
     points: [(point_id, x, y)] in the orthomosaic's CRS. classes: [(name, "#rrggbb")].
     helpers: aliases created by the host (Checker 1, ...). progress(i, n) is called while
@@ -168,7 +168,8 @@ def create_set(workspace_dir, name, points, classes, ortho_path, helpers, purpos
         store.init_set(dict(set_id=set_id, name=name, purpose=purpose, created=time.time(),
                             patch_m=patch_m, context_factor=context_factor, overlap_frac=overlap_frac,
                             seed=seed, ortho_path=os.path.abspath(ortho_path), crs=crs,
-                            status="open", blind=purpose == "validation"),
+                            status="open", blind=purpose == "validation",
+                            sample_id=None if sample_id is None else int(sample_id), sample_name=sample_name),
                        classes,
                        [(i + 1, int(pid), float(x), float(y), order[i], int(i in overlap_items))
                         for i, (pid, x, y) in enumerate(points)],

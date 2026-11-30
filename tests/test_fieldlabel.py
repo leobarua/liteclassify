@@ -113,6 +113,13 @@ def test_lapsed_claim_returns_to_pool(tmp_path, ortho):
     assert held in got
 
 
+def test_set_remembers_its_validation_set(tmp_path, ortho):
+    pts = [(1, 300050.0, 1560050.0)]
+    folder = fl.create_set(str(tmp_path / "ws"), "V", pts, CLASSES, ortho, ["A"], sample_id=3, sample_name="Set 3")
+    m = fl.LabelStore(os.path.join(folder, fl.DB_NAME)).meta()
+    assert m["sample_id"] == 3 and m["sample_name"] == "Set 3"
+
+
 def test_used_set_is_locked(tmp_path, ortho):
     ws, folder, _ = make_set(tmp_path, ortho, n=4)
     st = fl.LabelStore(os.path.join(folder, fl.DB_NAME))
