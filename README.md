@@ -13,9 +13,11 @@ design-based sample.
 
 - **User manual:** <https://leobarua.github.io/liteclassify/manual/>
 - **Download:** two offline Windows installers, from the
-  [latest release](https://github.com/leobarua/liteclassify/releases/latest) (mirror on [Google Drive](https://drive.google.com/drive/folders/1PlURwlrhm_sJizCj98tNTSS8trRVmhcu?usp=drive_link))
+  [latest release](https://github.com/leobarua/liteclassify/releases/latest) on GitHub
   - **CPU** (about 320 MB): for any PC
   - **GPU** (about 1.8 GB): for PCs with an NVIDIA GPU, which run segmentation and DINOv2 faster
+- **Sample data:** the manual's worked example (orthomosaic, DSM and saved workspace) on
+  [Google Drive](https://drive.google.com/drive/folders/1tvEnDJA__9JUYAtDFh_MoKlvvywnshOW?usp=sharing)
 
 ## How it works
 
