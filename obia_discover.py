@@ -346,7 +346,7 @@ def _block(X, n_pc=None):
 
 def build_space(ids, features_df, feature_cols, deep=None, use_deep=True, use_features=True):
     """ Per-segment matrix the groups are built in: PCA-32 of each deep patch size and/or the
-    standardised classifier features, every block scaled to unit total variance so none
+    standardized classifier features, every block scaled to unit total variance so none
     dominates by dimension count. """
     blocks = []
     if use_deep and deep is not None:

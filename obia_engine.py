@@ -1875,7 +1875,7 @@ class ObiaEngine:
 
         JM = 2 (1 - exp(-B)), B the Bhattacharyya distance between two Gaussians fitted to
         each class (to the 1-D held-out scores for 'jm', to the full feature space for
-        'jm_classic'). Features are standardised by the pooled training spread so none
+        'jm_classic'). Features are standardized by the pooled training spread so none
         dominates by scale, and each class covariance is a Ledoit-Wolf shrinkage estimate,
         which stays stable when a class has fewer samples than there are features.
         Common reading: >= 1.9 well separated, 1.0-1.9 partly separable, < 1.0 poorly

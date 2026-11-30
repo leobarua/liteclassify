@@ -53,7 +53,7 @@
     <li><a href="#separability"><span class="n">5.7</span>Class separability</a></li>
     <li><a href="#retraining"><span class="n">5.8</span>Why retraining matters</a></li>
     <li><a href="#greenness"><span class="n">5.9</span>Greenness refinement</a></li>
-    <li><a href="#sieve"><span class="n">5.10</span>Generalisation</a></li>
+    <li><a href="#sieve"><span class="n">5.10</span>Generalization</a></li>
     <li><a href="#accuracy"><span class="n">5.11</span>Accuracy assessment</a></li>
   </ol>
   <p class="toc-meta">Version 1.2 <span id="dl-wrap" hidden>(downloads: <span id="dl-count"></span>)</span> · Worked example: the 13.5&nbsp;ha CAFS experimental agricultural site, Los Baños, mapped into nine classes.</p>
@@ -173,7 +173,7 @@
 </div>
 <p style="margin-top:18px">A painted or weathered roof can come close to a crown in mean color. Texture helps separate them: these are typical objects of each kind, and the crown's contrast is several times the roof's. Objects smaller than 16 pixels get neutral texture values.</p>
 <details class="why"><summary>Exactly how Lite Classify computes texture</summary>
-<p>Luminance is 0.299R + 0.587G + 0.114B. Gray levels 1–15 hold the object's pixels; level 0 marks pixels outside the object and is dropped, then the matrix is renormalised so only pairs inside the object count. Pairs are one pixel apart at 0°, 45°, 90° and 135°, counted symmetrically. Contrast, homogeneity and energy are averaged over the four directions. Entropy is computed in bits and summed over the four directions, so its values run about four times a single-direction entropy; the classifier is unaffected by that scale.</p>
+<p>Luminance is 0.299R + 0.587G + 0.114B. Gray levels 1–15 hold the object's pixels; level 0 marks pixels outside the object and is dropped, then the matrix is renormalized so only pairs inside the object count. Pairs are one pixel apart at 0°, 45°, 90° and 135°, counted symmetrically. Contrast, homogeneity and energy are averaged over the four directions. Entropy is computed in bits and summed over the four directions, so its values run about four times a single-direction entropy; the classifier is unaffected by that scale.</p>
 </details>
 
 <h3 id="context">Context and height</h3>
@@ -250,10 +250,10 @@
 <h2 id="discover"><span class="num">5.5</span>Discovering classes</h2>
 <p>A supervised map assumes you already know which classes the scene contains and can recognize each one. That is often where mapping goes wrong: the obvious list (trees, grass, bare, buildings) is easy to label but coarse, and the categories that matter may not be visible at a glance. <strong>Discover Classes</strong> turns this around: the machine proposes groups of look-alike objects, and you supply the names.</p>
 <ol class="steps">
-  <li><strong>Describe.</strong> Each object gets its DINOv2 appearance (32 components per patch size) and its standardised classifier features. Each block is scaled to equal total weight, so the many appearance numbers do not drown out color, texture and height.</li>
+  <li><strong>Describe.</strong> Each object gets its DINOv2 appearance (32 components per patch size) and its standardized classifier features. Each block is scaled to equal total weight, so the many appearance numbers do not drown out color, texture and height.</li>
   <li><strong>Over-cluster.</strong> k-means splits the objects into more groups than you expect classes. Too fine is cheap to fix (merge two groups in one click); a group that mixes two cover types has to be split, which is harder. Segments at the image edge can be left out.</li>
   <li><strong>Curate.</strong> You review each group's tiles and act on it: name it (which creates a class), merge it, split it by appearance, height or brightness, move single tiles, or ignore it.</li>
-  <li><strong>Hand over.</strong> The typical segments of the named groups become training samples in Tab 3. The Random Forest then generalises from them; groups never become the map directly, because one mis-grouped object would go straight into the map with nothing to correct it.</li>
+  <li><strong>Hand over.</strong> The typical segments of the named groups become training samples in Tab 3. The Random Forest then generalizes from them; groups never become the map directly, because one mis-grouped object would go straight into the map with nothing to correct it.</li>
 </ol>
 <div class="strip c2">
   <figure><img src="img/disc_groups_scene.jpg" alt="The survey colored by Discover group"><figcaption><b>The groups, scene-wide</b> <span data-d="discover.requested"></span> requested, <span data-d="discover.groups"></span> after splitting; <span data-d="discover.named"></span> were named.</figcaption></figure>
@@ -305,7 +305,7 @@
   <text x="425" y="280" text-anchor="middle" font-size="12" fill="#76817b">the questions inside each tree are learned from the data; those shown are examples</text>
 </svg>
 </figure>
-<p>Why this and not hand-written rules such as "brightness below 50 means gap"? Rules are clear but brittle: a change in light breaks them, and they do not scale to 44 features and nine classes. A Random Forest learns the combinations for you. Training each tree on a random resample of your examples, with a random subset of features at each split, keeps it from memorising noise. It tolerates correlated features, needs no scaling, works with a few hundred examples, and retrains in seconds. The vote shares also tell Lite Classify which objects the model is least sure about, which is how <span class="ui">What to Label Next</span> picks its suggestions.</p>
+<p>Why this and not hand-written rules such as "brightness below 50 means gap"? Rules are clear but brittle: a change in light breaks them, and they do not scale to 44 features and nine classes. A Random Forest learns the combinations for you. Training each tree on a random resample of your examples, with a random subset of features at each split, keeps it from memorizing noise. It tolerates correlated features, needs no scaling, works with a few hundred examples, and retrains in seconds. The vote shares also tell Lite Classify which objects the model is least sure about, which is how <span class="ui">What to Label Next</span> picks its suggestions.</p>
 
 <h2 id="separability"><span class="num">5.7</span>Class separability</h2>
 <p>Before you invest in labeling and checking, <span class="ui">Check Class Separability</span> reports whether your training samples can support the class list. For every pair of classes it computes the <strong>Jeffries–Matusita (JM) distance</strong> from the labeled objects: 0 means the two are identical in feature space, 2 means completely distinct (1.9 or more good, 1.7–1.9 fair, below 1.7 poor). The score is cross-validated: each pair is separated along the best direction found on part of its samples and scored on the rest. With dozens of features and a few hundred samples, the classic full-dimensional JM (used up to v1.1) reaches 2 for almost any pair, even a class split against itself, so it cannot point out a weak pair; the cross-validated score can, and errs on the cautious side. It also ranks, for each pair, which single features separate it best, and says so in a sentence.</p>
@@ -386,7 +386,7 @@
 </figure>
 <p>On the worked example, the refinement raised overall accuracy at the reference points from <span data-d="greenness.oa_before" data-fmt="pct"></span> to <span data-d="greenness.oa_after" data-fmt="pct"></span>. Two cautions. The map is no longer purely object-based for those two classes. And because greenness is averaged over a window, strips come out somewhat wider than they are, so treat the green class's area with care in row crops.</p>
 
-<h2 id="sieve"><span class="num">5.10</span>Generalisation</h2>
+<h2 id="sieve"><span class="num">5.10</span>Generalization</h2>
 <p>Even a good map has isolated objects labeled differently from everything around them. The <strong>sieve</strong> removes connected patches of one class smaller than a pixel threshold and hands them to the surrounding class. This sets a <strong>minimum mapping unit</strong> without blurring real boundaries, because it only ever moves whole small patches.</p>
 <div class="compare" data-label="Compare no sieve with a 4,000-pixel sieve">
   <img src="img/sieve_0.png" alt="Classification with no sieve">

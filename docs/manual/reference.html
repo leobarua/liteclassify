@@ -160,7 +160,7 @@
     <tr><td>Training samples vanished</td><td>A resample or new segmentation cleared them</td><td>Expected. Resample and segment first, then label. Save the workspace before experimenting.</td></tr>
     <tr><td>Separability shows 2.00 for every pair</td><td>Many features, few samples: the distance saturates</td><td>Read the closest-pair order and the per-feature plot; add samples (<a href="concepts.html#separability">Part B, 5.7</a>).</td></tr>
     <tr><td><code>A stratified sample already exists…</code></td><td>One stratified sample per map</td><td>Label and use the existing one, or delete its points before drawing anew.</td></tr>
-    <tr><td>CSV import stops listing class names</td><td>Class names in the CSV don't match Tab 3 exactly</td><td>Fix spelling and capitalisation, or rename the class.</td></tr>
+    <tr><td>CSV import stops listing class names</td><td>Class names in the CSV don't match Tab 3 exactly</td><td>Fix spelling and capitalization, or rename the class.</td></tr>
     <tr><td><code>… points are still unassigned — they'll be excluded from this run</code></td><td>Some reference points have no label</td><td>Label them, delete the ones you cannot judge, or accept the smaller sample.</td></tr>
     <tr><td>Exported GeoTIFF disagrees with the app's map</td><td>The map was retrained after the last export</td><td>Export again.</td></tr>
     <tr><td><code>WebODM was not found on this PC</code>, or <code>Cannot reach WebODM at … Is it running?</code></td><td>WebODM is not running, or runs at another address</td><td>Start WebODM and press <span class="ui">Find</span>, or type its address under Connection (<a href="workflow.html#webodm">Part C, 6.1</a>).</td></tr>
