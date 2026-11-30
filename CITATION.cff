@@ -9,7 +9,9 @@ abstract: >-
   ultra-high-resolution UAS orthomosaics: SLIC segmentation, object features from RGB and
   a photogrammetric DSM, class discovery with self-supervised DINOv2 (or optional,
   user-supplied DINOv3) context embeddings, Random Forest classification, pixel-level
-  greenness refinement, and design-based accuracy assessment.
+  greenness refinement, design-based accuracy assessment over successive validation sets,
+  blind reference labeling shared among helpers' phones over a local network, and a
+  processing report.
 type: software
 authors:
   - family-names: Barua
@@ -19,16 +21,13 @@ authors:
 repository-code: "https://github.com/leobarua/liteclassify"
 url: "https://leobarua.github.io/liteclassify/manual/"
 license: GPL-3.0-only
-version: "1.2"
-date-released: "2026-11-02"
+version: "1.3"
+date-released: "2026-11-30"
 doi: "10.5281/zenodo.23462352"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.23462352"
     description: "Concept DOI: all versions of Lite Classify (resolves to the newest)"
-  - type: doi
-    value: "10.5281/zenodo.23877519"
-    description: "Version DOI: Lite Classify 1.2"
 keywords:
   - GEOBIA
   - object-based image analysis

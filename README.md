@@ -33,9 +33,13 @@ You work through four tabs, left to right:
    (Jeffries–Matusita), train a Random Forest, retrain until the map stops improving, and export
    a GeoTIFF with a QGIS style. An optional pixel-level greenness refinement recovers grass
    strips narrower than the objects. A large image can be processed one extent at a time.
-4. **Accuracy Assessment:** draw a stratified or simple random sample, label the points by eye
-   or import field data, and get the error matrix plus area-weighted accuracy and area estimates
-   with confidence intervals (Olofsson et al., 2014; Stehman, 2014).
+4. **Accuracy Assessment:** draw stratified or simple random validation sets, label the points
+   by eye, import field data, or share the labeling with helpers who tag points blind on their
+   own phones over a local network (Field Labeling, fully offline). Score each map on a fresh
+   set and get the error matrix plus area-weighted accuracy and area estimates with confidence
+   intervals (Olofsson et al., 2014; Stehman, 2014); a scored set can then become training
+   samples for the next round. File › Export Report writes the inputs, parameters, results and
+   their progression across iterations to a PDF.
 
 ## Running from source
 
@@ -81,7 +85,7 @@ To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md); contributions require a
 
 If you publish work made with Lite Classify, please cite the version you used:
 
-> Barua, L. D. (2026). *Lite Classify* (Version 1.2) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23877519
+> Barua, L. D. (2026). *Lite Classify* (Version 1.3) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.23462352
 
 To cite all versions, use the concept DOI
 [10.5281/zenodo.23462352](https://doi.org/10.5281/zenodo.23462352). Other formats (BibTeX, APA)
