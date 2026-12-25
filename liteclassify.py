@@ -237,6 +237,8 @@ def main():
         left = MIN_SPLASH_S - (time.monotonic() - splash.shown_at)
     window.show()
     splash.finish(window)
+    from PySide6.QtCore import QTimer
+    QTimer.singleShot(1500, window.first_run_firewall)   # Windows' firewall prompt now, not in the field
     sys.exit(app.exec())
 
 

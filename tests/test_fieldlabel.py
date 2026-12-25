@@ -346,3 +346,60 @@ def test_window_buttons_have_handlers():
         used = set(_re.findall(r"connect\(self\.(\w+)\)", body))
         inherited = {"accept", "reject", "close", "hide", "show"}   # QDialog slots
         assert used - inherited <= defined, (cls.name, used - inherited - defined)
+
+
+def test_remote_seen_ignores_this_pc(server):
+    """ The no-helper hint counts only other devices: requests from this PC leave it unset. """
+    srv, reg, sid = server
+    assert srv.started_at is not None and srv.remote_seen is None
+    call(f"http://127.0.0.1:{srv.port}", "sets", srv.join_key)
+    assert srv.remote_seen is None
+
+
+def test_hotspot_settings_and_wifi_code():
+    import obia_hotspot as hs
+    assert hs.wifi_qr_text('Lab;1', 'p:a"ss\\') == 'WIFI:T:WPA;S:Lab\\;1;P:p\\:a\\"ss\\\\;;'
+    assert hs.check_settings("LiteClassify-1234", hs.default_passphrase()) is None
+    assert hs.check_settings("", "abcdefgh") and hs.check_settings("x", "short")
+    assert hs.check_settings("x" * 33, "abcdefgh")
+    assert 8 <= len(hs.default_passphrase()) <= 63
+
+
+def test_window_hotspot_qr_and_no_helper_hint(tmp_path, monkeypatch):
+    """ Hotspot on: the Wi-Fi code shows beside the page code; no phone after a minute: the hint. """
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QWidget
+    app = QApplication.instance() or QApplication([])
+    import obia_fieldlabel_window as flw
+    monkeypatch.setattr(flw.hs, "status", lambda: {"ok": True, "supported": True, "state": "Off"})
+
+    class Main(QWidget):
+        fieldlabel_registry = fl.SetRegistry(str(tmp_path))
+        fieldlabel_server = None
+        workspace_dir = str(tmp_path)
+
+    main = Main()
+    w = flw.FieldLabelWindow(main)
+    assert w.hs_qr_box.isHidden()
+    w._hotspot_done("start", {"ok": True, "supported": True, "state": "On", "ssid": "LC-1", "passphrase": "abcdefgh",
+                              "clients": 0, "max_clients": 8}, "")
+    assert not w.hs_qr_box.isHidden() and w.hs_btn.text() == "Stop Hotspot"
+    assert "LC-1" in w.hs_qr_sub.text() and w.started_hotspot
+
+    class FakeServer:
+        running = True
+        remote_seen = None
+        started_at = time.time() - flw.NO_HELPER_HINT_S - 1
+        port = 8765
+        join_key = "k"
+
+        def url(self, a):
+            return f"http://{a}:8765/?k=k"
+    main.fieldlabel_server = FakeServer()
+    w._update_no_helper_hint()
+    assert not w.no_helper_hint.isHidden() and "LC-1" in w.no_helper_hint.text()
+    FakeServer.remote_seen = time.time()
+    w._update_no_helper_hint()
+    assert w.no_helper_hint.isHidden()
+    w.started_hotspot = False   # never touch the real hotspot from a test
+    main.fieldlabel_registry.close()
