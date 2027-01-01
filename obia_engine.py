@@ -8,12 +8,11 @@ import geopandas as gpd
 import rasterio
 from rasterio.features import shapes, sieve
 from shapely.geometry import Point
-from skimage.segmentation import slic
 from skimage.segmentation._slic import _enforce_label_connectivity_cython, _slic_cython
-from skimage.segmentation.slic_superpixels import _get_mask_centroids
 from skimage.color import rgb2lab
 from skimage.feature import graycomatrix, graycoprops
 from scipy.ndimage import gaussian_filter
+from scipy.spatial import cKDTree
 
 try:
     import torch
@@ -119,6 +118,79 @@ def torch_rgb2lab(x):
     return torch.stack([116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)], dim=-1)
 
 
+# --- SLIC starting points (CPU) ---
+def _nearest_centers(points, centers, skip_self=False, chunk=500_000):
+    """ Index of the nearest center to each point. Equal distances go to the lowest index,
+    as in SciPy's and skimage's brute-force loops (points on a pixel grid are often exactly
+    halfway between two centers), so the answer is the same as theirs, just found with a
+    k-d tree. skip_self: points are the centers themselves; ignore each one's own entry. """
+    n = len(centers)
+    if n == 1:
+        return np.zeros(len(points), dtype=np.int64)
+    tree = cKDTree(centers)
+    own = int(skip_self)
+    out = np.empty(len(points), dtype=np.int64)
+
+    def exact(rows, cand):
+        """ Lowest-index nearest center among cand (sorted per row), and its distance. """
+        d = np.zeros(cand.shape)
+        for axis in range(centers.shape[1]):
+            d += (points[rows, axis, None] - centers[cand, axis]) ** 2
+        if skip_self:
+            d[cand == rows[:, None]] = np.inf
+        j = d.argmin(axis=1)
+        pick = np.arange(len(rows))
+        return cand[pick, j], np.sqrt(d[pick, j])
+
+    for a in range(0, len(points), chunk):
+        rows = np.arange(a, min(a + chunk, len(points)))
+        dist, idx = tree.query(points[rows], k=2 + own, workers=-1)
+        if skip_self:
+            dist[idx == rows[:, None]] = np.inf
+            order = np.argsort(dist, axis=1, kind="stable")
+            dist, idx = np.take_along_axis(dist, order, 1), np.take_along_axis(idx, order, 1)
+        out[rows] = idx[:, 0]
+        # Ties (within rounding): compare exact distances over more candidates.
+        tied = rows[dist[:, 1] <= dist[:, 0] * (1 + 1e-9)]
+        if len(tied) == 0:
+            continue
+        k = min(16, n)
+        dist, idx = tree.query(points[tied], k=k, workers=-1)
+        out[tied], best = exact(tied, np.sort(idx, axis=1))
+        if k < n:   # every candidate equally near: there may be more, so check all centers
+            for row in tied[dist[:, -1] <= best * (1 + 1e-9)]:
+                out[row] = exact(np.array([row]), np.arange(n)[None, :])[0][0]
+    return out
+
+
+def mask_centroids(mask, n_segments):
+    """ SLIC starting points spread evenly over a 2-D mask: (centroids (n, 3) as z, row, col;
+    steps (3,)). Same result as skimage 0.26's _get_mask_centroids (k-means on a fixed random
+    sample of the mask's pixels), whose cost grows with pixels x segments and which then
+    holds every center-to-center distance at once (37 GB at 100,000 segments). This one
+    searches with a k-d tree: 7,600 segments on 27 Mpx take seconds instead of most of a
+    minute, and memory stays proportional to the number of segments.
+    Adapted from scikit-image (BSD-3-Clause). tests/test_slic_seeding.py compares the two. """
+    coord = np.array(np.nonzero(mask), dtype=float).T
+    rng = np.random.RandomState(123)          # skimage's fixed seed, and its order of draws
+    every = np.arange(len(coord), dtype=int)
+    first = np.sort(rng.choice(every, min(n_segments, len(coord)), replace=False))
+    n_dense = 100 * n_segments
+    centers = coord[first]
+    if len(coord) > n_dense:
+        coord = coord[np.sort(rng.choice(every, n_dense, replace=False))]
+    del every
+    n = len(centers)
+    for _ in range(5):
+        label = _nearest_centers(coord, centers)
+        count = np.bincount(label, minlength=n)
+        total = np.stack([np.bincount(label, weights=coord[:, c], minlength=n) for c in (0, 1)], axis=1)
+        has = count > 0                       # an empty cluster keeps its previous position
+        centers = np.where(has[:, None], total / np.maximum(count, 1)[:, None], centers)
+    steps = np.abs(centers - centers[_nearest_centers(centers, centers, skip_self=True)]).mean(0)
+    return np.insert(centers, 0, 0.0, axis=1), np.insert(steps, 0, 0.0)
+
+
 def slic_cpu_scaled(image, n_segments, compactness, mask, imin, imax, max_num_iter=10):
     """ skimage.segmentation.slic (0.26) for an (H, W, 3) float image with a mask, Lab
     conversion and connectivity enforcement -- except that the [0, 1] rescale uses the
@@ -132,7 +204,7 @@ def slic_cpu_scaled(image, n_segments, compactness, mask, imin, imax, max_num_it
         image /= dtype(imax - imin)
     image = rgb2lab(image[np.newaxis, ...]).astype(dtype, copy=False)
     mask_u8 = np.ascontiguousarray(mask, dtype=bool).view('uint8')[np.newaxis, ...]
-    centroids, steps = _get_mask_centroids(mask_u8, n_segments, True)
+    centroids, steps = mask_centroids(mask, n_segments)
     n_centroids = centroids.shape[0]
     segments = np.ascontiguousarray(
         np.concatenate([centroids, np.zeros((n_centroids, image.shape[3]))], axis=-1), dtype=dtype)
@@ -864,14 +936,12 @@ class ObiaEngine:
         # No nodata compensation here: with mask=, skimage already places its n_segments
         # seeds inside the valid area (the compensated count gave 1/valid-ratio times too
         # many segments, e.g. ~1.6x on the forest sample).
-        segmented_raw = slic(
-            smoothed_img,
-            n_segments=n_segments,
-            compactness=compactness * 100.0,
-            sigma=0,
-            start_label=1,
-            mask=self.valid_mask
-        )
+        # Same labels as skimage's slic(), which scales by the valid pixels' own min/max.
+        valid = smoothed_img[self.valid_mask]
+        imin, imax = float(valid.min()), float(valid.max())
+        del valid
+        segmented_raw = slic_cpu_scaled(smoothed_img, n_segments, compactness * 100.0,
+                                        self.valid_mask, imin, imax)
         del smoothed_img
         self.segmented_image = self._absorb_mask_fragments(
             np.where(self.valid_mask, segmented_raw, 0).astype(np.int32))
