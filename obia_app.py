@@ -748,6 +748,8 @@ class ObiaApp(QMainWindow):
             if self.odm_window is not None and self.odm_window.is_running():
                 self.odm_window.detach()   # WebODM keeps going; picked up on the next start
             self.stop_fieldlabel_server()
+            if self.fieldlabel_window is not None:
+                self.fieldlabel_window.stop_own_hotspot()
             self.fieldlabel_registry.close()
             event.accept()
         else:
@@ -761,6 +763,44 @@ class ObiaApp(QMainWindow):
         self.fieldlabel_window.show()
         self.fieldlabel_window.raise_()
         self.fieldlabel_window.activateWindow()
+
+    def first_run_firewall(self):
+        """ On the first run, has Windows ask now whether Lite Classify may accept connections,
+        instead of in the field when helpers wait. Windows asks once per program when it
+        first listens on the network; listening briefly here triggers that prompt. Answering
+        Cancel makes Windows block the app, so a note explains the choice first. Skipped when
+        a firewall rule for this program already exists. """
+        st = self._settings()
+        if st.value("firewall/first_run_done", False, type=bool):
+            return
+        st.setValue("firewall/first_run_done", True)
+        from obia_hotspot import firewall_rule_exists
+        if sys.platform != "win32" or firewall_rule_exists(sys.executable):
+            return
+        QMessageBox.information(
+            self, "Field Labeling",
+            "Field Labeling lets helpers label points from their phones over Wi-Fi.\n\n"
+            "Windows will now ask whether Lite Classify may accept those connections. Tick both "
+            "Private and Public networks and choose Allow. Lite Classify only accepts helpers while "
+            "you run the Field Labeling server.")
+        import socket
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.bind(("0.0.0.0", 0))
+            s.listen(1)
+            self._firewall_probe = s
+            QTimer.singleShot(60000, self._close_firewall_probe)
+        except OSError:
+            pass
+
+    def _close_firewall_probe(self):
+        s = getattr(self, "_firewall_probe", None)
+        if s is not None:
+            try:
+                s.close()
+            except OSError:
+                pass
+            self._firewall_probe = None
 
     def stop_fieldlabel_server(self):
         if self.fieldlabel_server is not None:
@@ -7377,4 +7417,5 @@ if __name__ == '__main__':
 
     window = ObiaApp()
     window.show()
+    QTimer.singleShot(1500, window.first_run_firewall)
     sys.exit(app.exec())
