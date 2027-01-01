@@ -49,7 +49,7 @@
     <li><a href="#refs"><span class="n">16</span>References</a></li>
     <li><a href="#license"><span class="n">17</span>License and citation</a></li>
   </ol>
-  <p class="toc-meta">Version 1.3 <span id="dl-wrap" hidden>(downloads: <span id="dl-count"></span>)</span> · Worked example: the 13.5&nbsp;ha CAFS experimental agricultural site, Los Baños, mapped into nine classes.</p>
+  <p class="toc-meta">Version 1.3.1 <span id="dl-wrap" hidden>(downloads: <span id="dl-count"></span>)</span> · Worked example: the 13.5&nbsp;ha CAFS experimental agricultural site, Los Baños, mapped into nine classes.</p>
 </aside>
 
 <main>
@@ -162,7 +162,7 @@
     <tr><td><code>Classification Error: Train the classifier model first.</code></td><td>Classify before Train, or after a new segmentation</td><td>Click <span class="ui">Train Classifier</span> first.</td></tr>
     <tr><td>Training samples vanished</td><td>A resample or new segmentation cleared them</td><td>Expected. Resample and segment first, then label. Save the workspace before experimenting.</td></tr>
     <tr><td>Separability shows 2.00 for every pair</td><td>Many features, few samples: the distance saturates</td><td>Read the closest-pair order and the per-feature plot; add samples (<a href="concepts.html#separability">Part B, 5.7</a>).</td></tr>
-    <tr><td>Phones cannot open the Field Labeling page</td><td>Not on the same network, the network is set to Public, or Windows Firewall blocks Lite Classify</td><td>Join the PC's Wi-Fi or hotspot, set the network to Private, and allow Lite Classify on private networks (<a href="workflow.html#fieldlabel">Part C, 11.4</a>).</td></tr>
+    <tr><td>Phones cannot open the Field Labeling page</td><td>Not on the same network, the Wi-Fi keeps devices apart (client isolation), or Windows Firewall blocks Lite Classify</td><td>Join the same network; if that fails, click <span class="ui">Start Hotspot</span> and have helpers scan the Wi-Fi code; allow Lite Classify on Private and Public networks (<a href="workflow.html#fieldlabel">Part C, 11.4</a>).</td></tr>
     <tr><td><code>This link is out of date. Scan the QR code on the host PC again.</code></td><td>The server was restarted, which changes the link</td><td>Scan the new QR code or send the new link.</td></tr>
     <tr><td><span class="ui">Pull Labels</span> is grayed out</td><td>The task set's validation set was scored or used as training</td><td>Expected: its labels are already in. Generate a fresh set for the next round.</td></tr>
     <tr><td>CSV import stops listing class names</td><td>Class names in the CSV don't match Tab 3 exactly</td><td>Fix spelling and capitalization, or rename the class.</td></tr>
@@ -255,7 +255,7 @@
 </ul>
 <p>For other terms, such as building Lite Classify into a closed-source product, or for custom development and training, contact <a href="mailto:ldbarua@gmail.com">ldbarua@gmail.com</a>.</p>
 <p><strong>If you publish maps, data or papers made with Lite Classify, please cite the version you used:</strong></p>
-<p class="cite">Barua, L. D. (2026). <em>Lite Classify</em> (Version 1.3) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.24679400">https://doi.org/10.5281/zenodo.24679400</a></p>
+<p class="cite">Barua, L. D. (2027). <em>Lite Classify</em> (Version 1.3.1) [Computer software]. Zenodo. <a href="https://doi.org/10.5281/zenodo.23462352">https://doi.org/10.5281/zenodo.23462352</a></p>
 <p>To cite all versions, use the concept DOI <a href="https://doi.org/10.5281/zenodo.23462352">10.5281/zenodo.23462352</a>. A paper describing Lite Classify is in preparation; its citation will be added here when it is published.</p>
 <p class="small">Lite Classify includes the DINOv2 backbone code and pretrained weights by Meta Platforms, Inc., under the Apache License 2.0. It does not include DINOv3: the optional DINOv3 backbone runs on timm's model code (Apache 2.0) with weights each user downloads from Meta under Meta's DINOv3 License.</p>
 

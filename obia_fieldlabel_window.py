@@ -7,9 +7,10 @@ The server keeps running while this window is closed; it stops when Stop is pres
 Lite Classify closes.
 """
 import os
+import threading
 import time
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
@@ -17,9 +18,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
                                QProgressDialog, QPushButton, QSpinBox, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
+import app_info
 import obia_fieldlabel as fl
+import obia_hotspot as hs
 
 REFRESH_MS = 3000
+NO_HELPER_HINT_S = 60   # no phone has reached the server this long after it started: suggest the hotspot
 
 
 def local_addresses():
@@ -45,7 +49,7 @@ def local_addresses():
 
     def rank(item):
         a = item[0]
-        if a == "192.168.137.1":
+        if a.startswith("192.168.137."):
             return 0
         if a.startswith(("192.168.", "10.")) or a.startswith(tuple(f"172.{i}." for i in range(16, 32))):
             return 1
@@ -74,6 +78,20 @@ def qr_pixmap(text, size=200):
                 p.fillRect((x + border) * scale, (y + border) * scale, scale, scale, QColor("black"))
     p.end()
     return QPixmap.fromImage(img)
+
+
+class HotspotCall(QObject):
+    """ Runs one obia_hotspot call on a plain thread (each takes a few seconds) and reports
+    back on the UI thread: done(action, status dict or None, error text). """
+    done = Signal(str, object, str)
+
+    def run(self, action, fn, *args):
+        def work():
+            try:
+                self.done.emit(action, fn(*args), "")
+            except Exception as e:
+                self.done.emit(action, None, str(e))
+        threading.Thread(target=work, name=f"hotspot-{action}", daemon=True).start()
 
 
 class PatchWorker(QObject):
@@ -225,22 +243,89 @@ class FieldLabelWindow(QDialog):
         self.open_btn.clicked.connect(self._open_local)
         row.addWidget(self.open_btn)
         left.addLayout(row)
+
+        # This PC's own hotspot: the way around Wi-Fi that keeps devices apart, and for the field.
+        st = self._settings()
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Hotspot:"))
+        self.hs_ssid_edit = QLineEdit(st.value("fieldlabel/hotspot_ssid", "") or hs.default_ssid())
+        self.hs_ssid_edit.setPlaceholderText("Name")
+        self.hs_ssid_edit.setToolTip("The Wi-Fi name helpers see. Also saved as this PC's Windows hotspot "
+                                     "name (Settings › Network & internet › Mobile hotspot).")
+        row.addWidget(self.hs_ssid_edit, 1)
+        self.hs_pass_edit = QLineEdit(st.value("fieldlabel/hotspot_pass", "") or hs.default_passphrase())
+        self.hs_pass_edit.setPlaceholderText("Password (8+ characters)")
+        self.hs_pass_edit.setToolTip("Helpers scan the Wi-Fi code instead of typing it")
+        row.addWidget(self.hs_pass_edit, 1)
+        self.hs_band_combo = QComboBox()
+        for label, value in hs.BANDS:
+            self.hs_band_combo.addItem(label, value)
+        self.hs_band_combo.setCurrentIndex(max(0, self.hs_band_combo.findData(
+            st.value("fieldlabel/hotspot_band", "Auto"))))
+        self.hs_band_combo.setToolTip("Choose 2.4 GHz if some phones do not see the hotspot")
+        row.addWidget(self.hs_band_combo)
+        self.hs_btn = QPushButton("Start Hotspot")
+        self.hs_btn.setMinimumWidth(130)
+        self.hs_btn.setToolTip("Turn on this PC's Windows hotspot so helpers can join it directly, with or "
+                               "without internet")
+        self.hs_btn.clicked.connect(self.toggle_hotspot)
+        row.addWidget(self.hs_btn)
+        left.addLayout(row)
+        self.hs_status = QLabel("")
+        self.hs_status.setWordWrap(True)
+        self.hs_status.setStyleSheet("color: #666; font-size: 10.5px;")
+        left.addWidget(self.hs_status)
+
         self.server_hint = QLabel(
-            "Helpers join the same Wi-Fi or hotspot as this PC, then scan the QR code. If phones cannot "
-            "connect, allow Lite Classify through Windows Firewall on private networks and make sure the "
-            "network is set to Private.")
+            "Helpers join the same Wi-Fi or hotspot as this PC, then scan the page code. Some Wi-Fi "
+            "networks keep devices apart; then start the hotspot and have helpers scan the Wi-Fi code first.")
         self.server_hint.setWordWrap(True)
         self.server_hint.setStyleSheet("color: #666; font-size: 10.5px;")
         left.addWidget(self.server_hint)
+        self.no_helper_hint = QLabel("")
+        self.no_helper_hint.setWordWrap(True)
+        self.no_helper_hint.setStyleSheet("color: #a35a00; font-size: 11px; font-weight: 600;")
+        self.no_helper_hint.hide()
+        left.addWidget(self.no_helper_hint)
         left.addStretch()
         srv.addLayout(left, 1)
-        self.qr_label = QLabel()
-        self.qr_label.setFixedSize(190, 190)
-        self.qr_label.setAlignment(Qt.AlignCenter)
-        self.qr_label.setStyleSheet("background: #f2f2f2; border-radius: 6px; color: #888;")
+
+        def qr_box(caption):
+            col = QVBoxLayout()
+            cap = QLabel(caption)
+            cap.setAlignment(Qt.AlignCenter)
+            cap.setStyleSheet("font-weight: 600;")
+            col.addWidget(cap)
+            lab = QLabel()
+            lab.setFixedSize(190, 190)
+            lab.setAlignment(Qt.AlignCenter)
+            lab.setStyleSheet("background: #f2f2f2; border-radius: 6px; color: #888;")
+            col.addWidget(lab)
+            sub = QLabel("")
+            sub.setAlignment(Qt.AlignCenter)
+            sub.setWordWrap(True)
+            sub.setFixedWidth(190)
+            sub.setStyleSheet("color: #666; font-size: 10.5px;")
+            col.addWidget(sub)
+            col.addStretch()
+            box = QWidget()
+            box.setLayout(col)
+            return box, lab, sub, cap
+        self.hs_qr_box, self.hs_qr_label, self.hs_qr_sub, _ = qr_box("1. Join the hotspot")
+        self.hs_qr_box.hide()
+        srv.addWidget(self.hs_qr_box)
+        self.qr_box, self.qr_label, self.qr_sub, self.qr_caption = qr_box("Open the labeling page")
         self.qr_label.setText("QR code")
-        srv.addWidget(self.qr_label)
+        srv.addWidget(self.qr_box)
         root.addWidget(srv_box)
+
+        self._hs_call = HotspotCall()
+        self._hs_call.done.connect(self._hotspot_done)
+        self._hs_state = None          # Windows' hotspot state as last read
+        self._hs_busy = False
+        self.started_hotspot = False   # turned on from here: turned off again when Lite Classify closes
+        self._want_hotspot_addr = False
+        self._addr_list = None
 
         # --- sets ---
         sets_box = QGroupBox("Task Sets")
@@ -319,14 +404,24 @@ class FieldLabelWindow(QDialog):
         self.timer = QTimer(self)
         self.timer.setInterval(REFRESH_MS)
         self.timer.timeout.connect(self.refresh)
+        self.timer.timeout.connect(self._watch_network)
         self._fill_addresses()
         self._sync_server_ui()
+        self._sync_hotspot_ui()
+
+    @staticmethod
+    def _settings():
+        return QSettings(app_info.APP_AUTHOR, app_info.APP_NAME)
 
     # --- lifecycle ---
     def showEvent(self, e):
         super().showEvent(e)
         self.refresh()
         self.timer.start()
+        if not self._hs_busy:
+            self._hs_busy = True
+            self.hs_status.setText("Checking this PC's hotspot…")
+            self._hs_call.run("status", hs.status)
 
     def hideEvent(self, e):
         self.timer.stop()
@@ -337,11 +432,13 @@ class FieldLabelWindow(QDialog):
         return self.main.fieldlabel_server
 
     # --- server ---
-    def _fill_addresses(self):
+    def _fill_addresses(self, addrs=None):
         cur = self.addr_combo.currentData()
+        addrs = local_addresses() if addrs is None else addrs
+        self._addr_list = addrs
         self.addr_combo.blockSignals(True)
         self.addr_combo.clear()
-        for a, name in local_addresses():
+        for a, name in addrs:
             self.addr_combo.addItem(f"{a}  ({name})", a)
         if self.addr_combo.count() == 0:
             self.addr_combo.addItem("127.0.0.1  (this PC only: not connected to a network)", "127.0.0.1")
@@ -394,6 +491,139 @@ class FieldLabelWindow(QDialog):
     def _open_local(self):
         if self.server is not None and self.server.running:
             QDesktopServices.openUrl(QUrl(self.server.url("127.0.0.1")))
+
+    # --- hotspot ---
+    def _hotspot_on(self):
+        return bool(self._hs_state) and self._hs_state.get("state") == "On"
+
+    def toggle_hotspot(self):
+        if self._hs_busy:
+            return
+        if self._hotspot_on():
+            self._hs_busy = True
+            self.hs_status.setText("Turning the hotspot off…")
+            self._sync_hotspot_ui()
+            self._hs_call.run("stop", hs.stop)
+            return
+        ssid, pw = self.hs_ssid_edit.text().strip(), self.hs_pass_edit.text()
+        problem = hs.check_settings(ssid, pw)
+        if problem:
+            QMessageBox.warning(self, "Hotspot", problem)
+            return
+        band = self.hs_band_combo.currentData()
+        st = self._settings()
+        st.setValue("fieldlabel/hotspot_ssid", ssid)
+        st.setValue("fieldlabel/hotspot_pass", pw)
+        st.setValue("fieldlabel/hotspot_band", band)
+        self._hs_busy = True
+        self.hs_status.setText("Starting the hotspot… (this takes a few seconds)")
+        self._sync_hotspot_ui()
+        self._hs_call.run("start", hs.start, ssid, pw, band)
+
+    def _hotspot_done(self, action, state, error):
+        self._hs_busy = False
+        if error:
+            if action == "status":
+                self._hs_state = None
+                self.hs_status.setText("Could not read this PC's hotspot: " + error)
+            else:
+                self.hs_status.setText(error)
+                QMessageBox.warning(self, "Hotspot", error + "\n\nYou can also turn it on in Windows: Settings › "
+                                    "Network & internet › Mobile hotspot, or use a phone's hotspot that this "
+                                    "PC and the helpers join.")
+            self._sync_hotspot_ui()
+            return
+        self._hs_state = state
+        if action == "start":
+            self.started_hotspot = True
+            self._want_hotspot_addr = True   # select its address once Windows gives it one
+            self._fast_address_watch(15)
+        elif action == "stop":
+            self.started_hotspot = False
+            self._fast_address_watch(5)
+        elif action == "status" and self._hotspot_on():
+            # Already on (from Windows or an earlier session): show what Windows has.
+            self.hs_ssid_edit.setText(state.get("ssid") or self.hs_ssid_edit.text())
+            self.hs_pass_edit.setText(state.get("passphrase") or self.hs_pass_edit.text())
+            self.hs_band_combo.setCurrentIndex(max(0, self.hs_band_combo.findData(state.get("band") or "Auto")))
+        self._sync_hotspot_ui()
+
+    def _sync_hotspot_ui(self):
+        s = self._hs_state
+        on = self._hotspot_on()
+        supported = s is None or s.get("supported", True)
+        self.hs_btn.setText("Stop Hotspot" if on else "Start Hotspot")
+        self.hs_btn.setEnabled(not self._hs_busy and supported)
+        for w in (self.hs_ssid_edit, self.hs_pass_edit, self.hs_band_combo):
+            w.setEnabled(not on and not self._hs_busy)
+        if not self._hs_busy and s is not None:
+            if not supported:
+                self.hs_status.setText("This PC cannot run a Windows hotspot (no supported Wi-Fi adapter, or "
+                                       "Wi-Fi is off). Use a phone's hotspot that this PC and the helpers join.")
+            elif on:
+                n, mx = s.get("clients", 0), s.get("max_clients", 0)
+                self.hs_status.setText(f"Hotspot on: {n} of {mx} devices joined. Helpers scan the Wi-Fi code, "
+                                       "then the page code.")
+            else:
+                self.hs_status.setText("Hotspot off. Start it when helpers cannot reach this PC over Wi-Fi.")
+        if on:
+            ssid, pw = s.get("ssid") or "", s.get("passphrase") or ""
+            pm = qr_pixmap(hs.wifi_qr_text(ssid, pw), 186)
+            if pm is not None:
+                self.hs_qr_label.setPixmap(pm)
+            else:
+                self.hs_qr_label.setText("Install segno for a QR code")
+            self.hs_qr_sub.setText(f"{ssid}\npassword: {pw}")
+            self.hs_qr_box.show()
+            self.qr_caption.setText("2. Open the labeling page")
+        else:
+            self.hs_qr_box.hide()
+            self.qr_caption.setText("Open the labeling page")
+
+    def _fast_address_watch(self, seconds):
+        """ Look for address changes every second for a while (a new hotspot takes a few seconds
+        to get its address), on top of the regular refresh. """
+        for i in range(1, seconds + 1):
+            QTimer.singleShot(i * 1000, self._watch_network)
+
+    def _watch_network(self):
+        """ Refills Address when this PC's addresses change (a hotspot turned on or off, Wi-Fi
+        joined), and shows the hint when no phone gets through. """
+        addrs = local_addresses()
+        if addrs != self._addr_list:
+            self._fill_addresses(addrs)
+        if self._want_hotspot_addr:
+            i = next((k for k in range(self.addr_combo.count())
+                      if str(self.addr_combo.itemData(k)).startswith("192.168.137.")), -1)
+            if i >= 0:
+                self.addr_combo.setCurrentIndex(i)
+                self._want_hotspot_addr = False
+        self._update_no_helper_hint()
+
+    def _update_no_helper_hint(self):
+        srv = self.server
+        show = (srv is not None and srv.running and srv.remote_seen is None and srv.started_at is not None
+                and time.time() - srv.started_at > NO_HELPER_HINT_S)
+        if show:
+            if self._hotspot_on():
+                ssid = (self._hs_state or {}).get("ssid", "")
+                self.no_helper_hint.setText(
+                    f"No phone has reached this PC yet. Check that helpers joined “{ssid}” (Wi-Fi code), "
+                    "then scanned the page code, and that Windows Firewall allows Lite Classify.")
+            else:
+                self.no_helper_hint.setText(
+                    "No phone has reached this PC yet. If the link does not open on their phones, this Wi-Fi "
+                    "may keep devices apart: click Start Hotspot, and have helpers scan the Wi-Fi code first.")
+        self.no_helper_hint.setVisible(show)
+
+    def stop_own_hotspot(self):
+        """ When Lite Classify closes: turns off a hotspot it turned on. """
+        if self.started_hotspot:
+            try:
+                hs.stop()
+            except Exception:
+                pass
+            self.started_hotspot = False
 
     # --- sets ---
     def _selected_set(self):

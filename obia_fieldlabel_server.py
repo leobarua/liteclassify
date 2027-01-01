@@ -10,6 +10,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
@@ -23,10 +24,20 @@ def web_dir():
     return os.path.join(base, "fieldlabel_web")
 
 
-def create_app(registry, join_key):
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+
+
+def create_app(registry, join_key, seen=None):
+    """ seen: a dict that gets 'remote' (time.time()) once any device other than this PC
+    reaches the server, so the window can tell when no phone gets through. """
     app = Flask(__name__, static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
     static = web_dir()
+
+    @app.before_request
+    def _note_remote():
+        if seen is not None and (request.remote_addr or "") not in LOOPBACK:
+            seen["remote"] = time.time()
 
     @app.errorhandler(LabellingError)
     def _labelling_error(e):
@@ -190,14 +201,22 @@ class LabelServer:
         self.join_key = secrets.token_urlsafe(6)
         self._server = None
         self._thread = None
+        self._seen = {}
+        self.started_at = None
 
     @property
     def running(self):
         return self._thread is not None and self._thread.is_alive()
 
+    @property
+    def remote_seen(self):
+        """ When a device other than this PC last reached the server (time.time()), or None. """
+        return self._seen.get("remote")
+
     def start(self):
         from waitress.server import create_server
-        app = create_app(self.registry, self.join_key)
+        app = create_app(self.registry, self.join_key, self._seen)
+        self.started_at = time.time()
         self._server = create_server(app, host=self.host, port=self.port, threads=8,
                                      ident="Lite Classify", channel_timeout=60)
         self.port = self._server.effective_port
