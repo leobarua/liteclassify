@@ -80,23 +80,32 @@ def splash_pixmap(dpr=2.0, name=None):
     m = 44
     inset = 26          # logo and version sit further in from the edges than the text
     pull = 72           # ... and are drawn towards each other
+    logo = 134          # 128 + 5%
+    gap = 28            # least space between the logo and the version
+    # version: a small "v" before large digits. A longer number (1.3.1) pushes the logo and the
+    # version apart evenly; past the text margins, the digits shrink instead.
+    px = 148
+    while True:
+        big, small = _font(px, QFont.Black), _font(px * 0.46, QFont.Black)
+        fb, fs = QFontMetricsF(big), QFontMetricsF(small)
+        w_ver = fs.horizontalAdvance("v") + 6 + fb.horizontalAdvance(A.APP_VERSION)
+        lx = min(m + inset + pull, (SPLASH_W - logo - gap - w_ver) / 2)
+        if lx >= m or px <= 40:
+            break
+        px -= 2
+
     # logo, left
     icon = QIcon(resource_path(A.ICON_FILE)).pixmap(256, 256)
-    logo = 134          # 128 + 5%
     path = QPainterPath()
-    lx, ly = m + inset + pull, m + inset - 6
+    ly = m + inset - 6
     path.addRoundedRect(QRectF(lx, ly, logo, logo), 27, 27)
     p.save()
     p.setClipPath(path)
     p.drawPixmap(QRectF(lx, ly, logo, logo), icon, QRectF(icon.rect()))
     p.restore()
 
-    # version, right
-    # version, right: a small "v" before large digits, right-aligned, centered on the logo
-    big, small = _font(148, QFont.Black), _font(68, QFont.Black)
-    fb, fs = QFontMetricsF(big), QFontMetricsF(small)
-    right = SPLASH_W - m - inset - pull
-    x_num = right - fb.horizontalAdvance(A.APP_VERSION)
+    # version, right-aligned, centered on the logo
+    x_num = SPLASH_W - lx - fb.horizontalAdvance(A.APP_VERSION)
     base = ly + logo / 2 + fb.capHeight() / 2
     p.setPen(QColor("#ffffff"))
     p.setFont(big)
